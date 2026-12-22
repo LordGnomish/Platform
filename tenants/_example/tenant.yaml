@@ -1,0 +1,59 @@
+apiVersion: platform.sovereign.io/v1alpha1
+kind: Tenant
+name: example
+tier: standard
+owners:
+  - platform-example-team@example.internal
+quotas:
+  cpuRequests: "2"
+  cpuLimits: "4"
+  memoryRequests: "4Gi"
+  memoryLimits: "8Gi"
+  pods: 20
+  persistentVolumeClaims: 4
+egressAllowlist:
+  - fqdn: api.example.internal
+    port: 443
+    protocol: TCP
+ingressDomains:
+  - example.apps.example.internal
+oidcGroup: platform:tenant:example
+oidcClientId: tenant-example-app
+kafka:
+  enabled: true
+  maxPartitions: 6
+aiGateway:
+  enabled: true
+  tokensPerMinute: 50000
+  allowedModels:
+    - sovereign-default
+lakehouse:
+  enabled: true
+  storageQuotaGi: 250
+  maxSparkExecutors: 4
+  trinoMemoryLimit: 4Gi
+  polarisCatalog: example_catalog
+  mlflowExperimentPrefix: example/
+databases:
+  postgres_pgvector:
+    enabled: true
+    tier: standard
+    instances: 2
+    storageGi: 50
+    backupRetentionDays: 30
+    pgvectorEnabled: true
+  valkey:
+    enabled: true
+    tier: standard
+    storageGi: 5
+    maxMemoryMb: 512
+  ferretdb:
+    enabled: true
+    tier: standard
+    replicas: 1
+  qdrant:
+    enabled: true
+    tier: standard
+    storageGi: 25
+    backupRetentionDays: 30
+    collectionsQuota: 25
