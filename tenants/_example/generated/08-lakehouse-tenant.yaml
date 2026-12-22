@@ -31,7 +31,6 @@ rules:
   - ''
   resources:
   - pods
-  - services
   - configmaps
   - persistentvolumeclaims
   verbs:
@@ -41,6 +40,14 @@ rules:
   - create
   - delete
   - patch
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

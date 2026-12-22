@@ -467,9 +467,14 @@ def render_manifests(
             "rules": [
                 {
                     "apiGroups": [""],
-                    "resources": ["pods", "services", "configmaps", "persistentvolumeclaims"],
+                    "resources": ["pods", "configmaps", "persistentvolumeclaims"],
                     "verbs": ["get", "list", "watch", "create", "delete", "patch"],
-                }
+                },
+                {
+                    "apiGroups": [""],
+                    "resources": ["services"],
+                    "verbs": ["get", "list", "watch"],
+                },
             ],
         }
         spark_rb = {
