@@ -682,3 +682,45 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
     assert del_res["deleted"]["approved_by"] == "lead-alice@example.internal"
     assert del_res["event"]["kafkatopic"] == "example.portal.database.events.v1"
     assert del_res["event"]["type"] == "io.sovereign.platform.portal.database.deleted.v1"
+
+
+def test_repository_protocols_and_custom_repository_injection() -> None:
+    from portal_core.http_base import (
+        authenticate_bearer_map,
+        is_host_header_allowed,
+        verify_bearer_token,
+    )
+    from portal_core.protocols import (
+        DatabaseRepository,
+        EventGatewayPublisher,
+        InMemoryEventGatewayPublisher,
+        InMemoryStateRepository,
+        StateRepository,
+        TenantRepository,
+        WorkloadRepository,
+    )
+
+    repo = InMemoryStateRepository()
+    pub = InMemoryEventGatewayPublisher()
+    assert isinstance(repo, TenantRepository)
+    assert isinstance(repo, DatabaseRepository)
+    assert isinstance(repo, WorkloadRepository)
+    assert isinstance(repo, StateRepository)
+    assert isinstance(pub, EventGatewayPublisher)
+
+    store = PortalStore(publisher=pub, repository=repo)
+    assert store.repository is repo
+    assert repo.get_tenant("example") is not None
+    assert len(repo.list_databases()) >= 2
+    assert len(repo.list_deployments()) >= 1
+
+    # Verify shared http_base auth & host allowlist helpers
+    assert verify_bearer_token("Bearer secret-123", "secret-123") is True
+    assert verify_bearer_token("Bearer wrong", "secret-123") is False
+    assert verify_bearer_token("Basic abc", "secret-123") is False
+    assert authenticate_bearer_map("Bearer tok-a", {"tok-a": "alice", "tok-b": "bob"}) == "alice"
+    assert authenticate_bearer_map("Bearer tok-z", {"tok-a": "alice"}) is None
+    allowed = frozenset({"127.0.0.1", "localhost", "[::1]"})
+    assert is_host_header_allowed("127.0.0.1:8790", allowed) is True
+    assert is_host_header_allowed("[::1]:8790", allowed) is True
+    assert is_host_header_allowed("evil.example.com", allowed) is False

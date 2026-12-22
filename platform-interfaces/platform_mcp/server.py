@@ -13,16 +13,23 @@ Features:
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import sys
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from portal_core import __version__
 from portal_core.audit import AuditLogger
+from portal_core.http_base import (
+    MAX_BODY_BYTES,
+    SECURITY_HEADERS,
+    HardenedJsonRequestHandler,
+    HardenedThreadingHTTPServer,
+    HttpBodyError,
+    is_host_header_allowed,
+    verify_bearer_token,
+)
 from portal_core.client import PortalApiClient
 from portal_core.models import PortalError
 from portal_core.registry import CAPABILITIES_BY_MCP_TOOL, CAPABILITY_REGISTRY, CapabilitySpec
@@ -243,11 +250,8 @@ class PlatformMcpEngine:
                 },
             }
 
-
-class PlatformMcpHttpServer(ThreadingHTTPServer):
+class PlatformMcpHttpServer(HardenedThreadingHTTPServer):
     """Hardened Streamable HTTP MCP Server with Bearer auth and DNS rebinding protection."""
-
-    allow_reuse_address = True
 
     def __init__(
         self,
@@ -263,45 +267,14 @@ class PlatformMcpHttpServer(ThreadingHTTPServer):
         super().__init__(server_address, PlatformMcpHandler)
 
     def is_host_allowed(self, host_header: str | None) -> bool:
-        if not host_header:
-            return False
-        host_only = host_header.strip()
-        if host_only.startswith("["):
-            end = host_only.find("]")
-            if end != -1:
-                host_only = host_only[: end + 1]
-        elif ":" in host_only:
-            host_only = host_only.split(":", 1)[0]
-        return host_only.lower() in self.allowed_hosts
+        return is_host_header_allowed(host_header, self.allowed_hosts)
 
     def authenticate(self, auth_header: str | None) -> bool:
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return False
-        presented = auth_header[7:].strip()
-        if not presented:
-            return False
-        return hmac.compare_digest(presented.encode("utf-8"), self.auth_token.encode("utf-8"))
+        return verify_bearer_token(auth_header, self.auth_token)
 
 
-class PlatformMcpHandler(BaseHTTPRequestHandler):
+class PlatformMcpHandler(HardenedJsonRequestHandler):
     server: PlatformMcpHttpServer
-
-    def send_response(self, code: int, message: str | None = None) -> None:
-        self.send_response_only(code, message)
-        self.send_header("Date", self.date_time_string())
-
-    def log_message(self, format: str, *args: object) -> None:
-        return
-
-    def _send_json(self, status: int, payload: Any) -> None:
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        for k, v in SECURITY_HEADERS:
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
 
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
@@ -338,26 +311,18 @@ class PlatformMcpHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
-            return
-        if length <= 0 or length > MAX_BODY_BYTES:
-            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "invalid_body_size"})
-            return
-        try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
+            payload = self._read_json_payload(
+                max_bytes=MAX_BODY_BYTES,
+                allow_empty=False,
+                require_object=False,
+            )
+        except HttpBodyError as exc:
+            self._send_json(exc.status_code, {"error": exc.error_key})
             return
 
         response = self.server.engine.handle_jsonrpc(payload)
         if response is None:
-            self.send_response(HTTPStatus.ACCEPTED)
-            self.send_header("Content-Length", "0")
-            for k, v in SECURITY_HEADERS:
-                self.send_header(k, v)
-            self.end_headers()
+            self._send_empty(HTTPStatus.ACCEPTED)
             return
         self._send_json(HTTPStatus.OK, response)
 
@@ -444,3 +409,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

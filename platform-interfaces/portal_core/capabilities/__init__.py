@@ -1,0 +1,42 @@
+"""Domain-organized Developer Portal capability specifications."""
+
+from .ai import AI_CAPABILITIES
+from .common import (
+    PATH_PARAM_RE,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
+from .data import DATA_CAPABILITIES
+from .databases import DATABASE_CAPABILITIES
+from .ops import BUILD_FINOPS_CAPABILITIES, OPERATE_DR_CAPABILITIES, OPS_CAPABILITIES
+from .security import SECURITY_CAPABILITIES
+from .tenants import TENANT_CAPABILITIES
+
+CAPABILITY_REGISTRY: tuple[CapabilitySpec, ...] = (
+    TENANT_CAPABILITIES
+    + DATA_CAPABILITIES
+    + AI_CAPABILITIES
+    + BUILD_FINOPS_CAPABILITIES
+    + SECURITY_CAPABILITIES
+    + OPERATE_DR_CAPABILITIES
+    + DATABASE_CAPABILITIES
+)
+
+__all__ = [
+    "AI_CAPABILITIES",
+    "BUILD_FINOPS_CAPABILITIES",
+    "CAPABILITY_REGISTRY",
+    "DATA_CAPABILITIES",
+    "DATABASE_CAPABILITIES",
+    "OPERATE_DR_CAPABILITIES",
+    "OPS_CAPABILITIES",
+    "PATH_PARAM_RE",
+    "RESOURCE_ID_SCHEMA",
+    "SECURITY_CAPABILITIES",
+    "TENANT_CAPABILITIES",
+    "TENANT_ID_SCHEMA",
+    "CapabilitySpec",
+    "_obj",
+]
