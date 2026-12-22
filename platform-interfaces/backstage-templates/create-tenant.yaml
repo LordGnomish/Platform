@@ -1,0 +1,92 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: l1-create-tenant
+  title: Create Isolated Tenant (L1)
+  description: Open an L1 GitOps Pull Request to provision a hard-isolated multi-tenant namespace, quotas, CiliumNetworkPolicy, Keycloak OIDC RBAC, Kong rate-limit, Strimzi KafkaUser, Envoy AI Gateway token quota, and ArgoCD AppProject.
+  tags:
+    - l1
+    - multi-tenant
+    - gitops
+spec:
+  owner: group:default/platform-engineering
+  type: tenant
+  parameters:
+    - title: Tenant Identity & Tier
+      required:
+        - name
+        - tier
+        - oidcGroup
+        - owner
+      properties:
+        name:
+          title: Tenant ID (DNS-1123 slug)
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        tier:
+          title: Isolation & Quota Tier
+          type: string
+          enum: [sandbox, standard, production]
+          default: standard
+        oidcGroup:
+          title: Keycloak OIDC Group for Scoped RBAC
+          type: string
+          description: e.g. platform:tenant:payments
+        owner:
+          title: Primary Owner Contact
+          type: string
+    - title: Quotas, Kafka & AI Gateway
+      required:
+        - cpuRequests
+        - cpuLimits
+        - memoryRequests
+        - memoryLimits
+        - pods
+      properties:
+        cpuRequests:
+          type: string
+          default: "2"
+        cpuLimits:
+          type: string
+          default: "4"
+        memoryRequests:
+          type: string
+          default: "4Gi"
+        memoryLimits:
+          type: string
+          default: "8Gi"
+        pods:
+          type: integer
+          default: 20
+        ingressDomain:
+          title: Approved Ingress Domain (Kong OSS)
+          type: string
+        enableKafka:
+          title: Enable Strimzi Kafka + Kroxylicious Access
+          type: boolean
+          default: true
+        enableAiGateway:
+          title: Enable Envoy AI Gateway Access
+          type: boolean
+          default: true
+        aiTokensPerMinute:
+          title: AI Gateway Token Quota (tokens/min)
+          type: integer
+          default: 50000
+  steps:
+    - id: open-l1-pr
+      name: Open L1 Tenant Provisioning PR
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=LordGnomish&repo=Platform
+        branchName: l1/tenant-${{ parameters.name }}
+        title: "feat(l1): provision tenant ${{ parameters.name }} (${{ parameters.tier }})"
+        description: |
+          Automated L1 tenant onboarding request created via Backstage IDP.
+          - Tenant: `${{ parameters.name }}`
+          - Tier: `${{ parameters.tier }}`
+          - Keycloak OIDC Group: `${{ parameters.oidcGroup }}`
+  output:
+    links:
+      - title: View L1 Pull Request
+        url: ${{ steps['open-l1-pr'].output.remoteUrl }}

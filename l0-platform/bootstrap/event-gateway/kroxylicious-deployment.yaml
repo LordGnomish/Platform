@@ -1,0 +1,176 @@
+# Kroxylicious Event Gateway (Apache-2.0, Strimzi ecosystem)
+# Multi-tenant virtual Kafka clusters, topic/schema policy enforcement & TLS termination.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kroxylicious-proxy
+  namespace: event-gateway
+  labels:
+    app.kubernetes.io/name: kroxylicious-proxy
+    app.kubernetes.io/part-of: sovereign-platform
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kroxylicious-config
+  namespace: event-gateway
+  labels:
+    app.kubernetes.io/name: kroxylicious-proxy
+    app.kubernetes.io/part-of: sovereign-platform
+data:
+  config.yaml: |
+    adminHttp:
+      host: 0.0.0.0
+      port: 9190
+    virtualClusters:
+      - name: sovereign-events
+        targetCluster:
+          bootstrapServers: sovereign-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093
+        gateways:
+          - name: default
+            portIdentifiesNode:
+              bootstrapAddress: 0.0.0.0:9292
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kroxylicious-proxy
+  namespace: event-gateway
+  labels:
+    app.kubernetes.io/name: kroxylicious-proxy
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kroxylicious-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kroxylicious-proxy
+        app.kubernetes.io/part-of: sovereign-platform
+    spec:
+      serviceAccountName: kroxylicious-proxy
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kroxylicious
+          image: quay.io/kroxylicious/kroxylicious:0.10.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--config"
+            - "/opt/kroxylicious/config/config.yaml"
+          ports:
+            - name: kafka-proxy
+              containerPort: 9292
+              protocol: TCP
+            - name: admin
+              containerPort: 9190
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /opt/kroxylicious/config
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: admin
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /livez
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: kroxylicious-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kroxylicious-proxy
+  namespace: event-gateway
+  labels:
+    app.kubernetes.io/name: kroxylicious-proxy
+    app.kubernetes.io/part-of: sovereign-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kroxylicious-proxy
+  ports:
+    - name: kafka-proxy
+      port: 9292
+      targetPort: kafka-proxy
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kroxylicious-proxy
+  namespace: event-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kroxylicious-proxy
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kroxylicious-isolation
+  namespace: event-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kroxylicious-proxy
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 9292
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kafka
+      ports:
+        - protocol: TCP
+          port: 9093
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

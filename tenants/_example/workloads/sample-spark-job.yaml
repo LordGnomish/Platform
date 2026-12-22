@@ -1,0 +1,51 @@
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: example-iceberg-etl
+  namespace: tenant-example
+  labels:
+    platform.sovereign.io/tenant-name: example
+    platform.sovereign.io/plane: lakehouse
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: apache/spark-py:3.5.3
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///opt/spark/work-dir/iceberg_etl.py
+  sparkVersion: 3.5.3
+  sparkConf:
+    spark.sql.catalog.example_catalog: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.example_catalog.type: rest
+    spark.sql.catalog.example_catalog.uri: http://lakehouse-polaris.lakehouse.svc.cluster.local:8181/api/catalog
+    spark.sql.catalog.example_catalog.warehouse: s3://tenant-example-lakehouse/warehouse
+  driver:
+    cores: 1
+    memory: 1g
+    serviceAccount: spark-driver
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+  executor:
+    instances: 2
+    cores: 1
+    memory: 2g
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL

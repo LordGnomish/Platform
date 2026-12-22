@@ -1,0 +1,16 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: sovereign-platform
+  description: Multi-tenant Sovereign Kubernetes Platform (L0 / L1 / L2 GitOps)
+spec:
+  owner: group:default/platform-engineering
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: platform-control-plane
+  description: Zero-kubectl user control plane (Backstage IDP, Platform CLI, Sovereign MCP, Keycloak OSS)
+spec:
+  owner: group:default/platform-engineering
+  domain: sovereign-platform

@@ -1,0 +1,10 @@
+# Internal Sovereign CA ClusterIssuer (placeholder; override with real ACME/CA secret in L0)
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: sovereign-selfsigned
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  selfSigned: {}

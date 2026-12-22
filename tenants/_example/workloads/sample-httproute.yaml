@@ -1,0 +1,21 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sample-api-route
+  namespace: tenant-example
+  labels:
+    platform.sovereign.io/tenant-name: example
+spec:
+  parentRefs:
+    - name: kong-gateway
+      namespace: kong-system
+  hostnames:
+    - example.apps.example.internal
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: sample-api
+          port: 80

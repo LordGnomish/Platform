@@ -1,0 +1,76 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: l2-create-dataspace-mcp
+  title: Create Genie DataSpace & Auto-Generated MCP (L2)
+  description: Open an L2 self-service PR declaring a read-only DataSpace that auto-generates an OIDC-protected Trino + Envoy AI Gateway MCP endpoint behind Kong OSS (list_tables, describe_schema, ask_data, run_validated_sql).
+  tags:
+    - l2
+    - lakehouse
+    - dataspace
+    - mcp
+    - genie
+spec:
+  owner: group:default/platform-engineering
+  type: data-product
+  parameters:
+    - title: DataSpace Identity & Governance
+      required:
+        - tenant
+        - name
+        - polarisCatalog
+        - allowedTables
+        - oidcGroup
+        - aiModelRoute
+      properties:
+        tenant:
+          title: Tenant ID
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        name:
+          title: DataSpace Name
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        polarisCatalog:
+          title: Tenant Apache Polaris Catalog
+          type: string
+        allowedTables:
+          title: Allowed Iceberg Tables (comma-separated catalog.schema.table)
+          type: string
+        maxRows:
+          title: Max Rows Returned Per Query
+          type: integer
+          default: 500
+          minimum: 1
+          maximum: 5000
+        queryTimeoutSeconds:
+          title: Query Timeout (seconds)
+          type: integer
+          default: 30
+          minimum: 5
+          maximum: 120
+        oidcGroup:
+          title: Allowed Keycloak OIDC Group
+          type: string
+        aiModelRoute:
+          title: Envoy AI Gateway Model Route
+          type: string
+          default: sovereign-default
+  steps:
+    - id: open-l2-dataspace-pr
+      name: Open L2 DataSpace MCP PR
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=LordGnomish&repo=Platform
+        branchName: l2/${{ parameters.tenant }}-dataspace-${{ parameters.name }}
+        title: "feat(l2/${{ parameters.tenant }}): create DataSpace MCP ${{ parameters.name }}"
+        description: |
+          Automated L2 Genie-style DataSpace -> Auto-Generated MCP PR created via Backstage IDP.
+          - Tenant: `${{ parameters.tenant }}`
+          - DataSpace: `${{ parameters.name }}`
+          - Polaris Catalog: `${{ parameters.polarisCatalog }}`
+          - Read-Only: `true` (enforced)
+  output:
+    links:
+      - title: View L2 DataSpace PR
+        url: ${{ steps['open-l2-dataspace-pr'].output.remoteUrl }}

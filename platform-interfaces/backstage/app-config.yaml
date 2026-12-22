@@ -1,0 +1,60 @@
+app:
+  title: Sovereign Platform IDP
+  baseUrl: https://portal.example.internal
+
+organization:
+  name: Sovereign Platform
+
+backend:
+  baseUrl: https://portal.example.internal
+  listen:
+    port: 7007
+  cors:
+    origin: https://portal.example.internal
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+
+auth:
+  environment: production
+  providers:
+    oidc:
+      production:
+        metadataUrl: ${KEYCLOAK_OIDC_METADATA_URL}
+        clientId: ${KEYCLOAK_BACKSTAGE_CLIENT_ID}
+        clientSecret: ${KEYCLOAK_BACKSTAGE_CLIENT_SECRET}
+        prompt: auto
+
+integrations:
+  github:
+    - host: github.com
+      token: ${GITHUB_TOKEN}
+
+catalog:
+  rules:
+    - allow: [Component, System, API, Resource, Location, Template, Domain, Group]
+  locations:
+    - type: file
+      target: ./catalog-info.yaml
+    - type: file
+      target: ../backstage-templates/create-tenant.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: ../backstage-templates/deploy-workload.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: ../backstage-templates/deploy-spark-job.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: ../backstage-templates/create-dataspace-mcp.yaml
+      rules:
+        - allow: [Template]

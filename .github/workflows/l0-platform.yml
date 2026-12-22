@@ -1,0 +1,119 @@
+name: L0 — Platform Foundation (Install / Upgrade)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "OpenTofu operation to execute"
+        type: choice
+        options:
+          - plan
+          - apply
+        default: plan
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - "l0-platform/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: l0-platform-prod
+  cancel-in-progress: false
+
+jobs:
+  l0-plan:
+    name: L0 OpenTofu Plan
+    runs-on: ubuntu-latest
+    environment: platform-prod
+    defaults:
+      run:
+        working-directory: l0-platform/infra/proxmox-talos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.8.8"
+      - name: Validate required L0 configuration
+        env:
+          PROXMOX_ENDPOINT: ${{ vars.PROXMOX_ENDPOINT }}
+          PROXMOX_API_TOKEN: ${{ secrets.PROXMOX_API_TOKEN }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if [ -z "$PROXMOX_ENDPOINT" ] || [ -z "$PROXMOX_API_TOKEN" ] || [ -z "$TF_STATE_BUCKET" ]; then
+            echo "L0 environment variables/secrets are not configured yet; skipping live plan."
+            exit 0
+          fi
+      - name: OpenTofu Init & Plan
+        if: vars.PROXMOX_ENDPOINT != '' && vars.TF_STATE_BUCKET != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TF_BACKEND_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_BACKEND_SECRET_KEY }}
+          TF_VAR_proxmox_endpoint: ${{ vars.PROXMOX_ENDPOINT }}
+          TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+          TF_VAR_proxmox_node: ${{ vars.PROXMOX_NODE }}
+          TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME }}
+          TF_VAR_cluster_vip: ${{ vars.CLUSTER_VIP }}
+          TF_VAR_network_gateway: ${{ vars.NETWORK_GATEWAY }}
+          TF_VAR_controlplane_nodes: ${{ vars.CONTROLPLANE_NODES_JSON }}
+          TF_VAR_worker_nodes: ${{ vars.WORKER_NODES_JSON }}
+        run: |
+          tofu init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=l0-platform/terraform.tfstate" \
+            -backend-config="region=${{ vars.TF_STATE_REGION || 'auto' }}" \
+            -backend-config="endpoint=${{ vars.TF_STATE_ENDPOINT }}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_requesting_account_id=true" \
+            -backend-config="use_path_style=true"
+          tofu plan -out=l0.tfplan
+
+  l0-apply:
+    name: L0 OpenTofu Apply & GitOps Bootstrap
+    needs: l0-plan
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && vars.PROXMOX_ENDPOINT != ''
+    runs-on: ubuntu-latest
+    environment: platform-prod
+    defaults:
+      run:
+        working-directory: l0-platform/infra/proxmox-talos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.8.8"
+      - name: OpenTofu Apply
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TF_BACKEND_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_BACKEND_SECRET_KEY }}
+          TF_VAR_proxmox_endpoint: ${{ vars.PROXMOX_ENDPOINT }}
+          TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+          TF_VAR_proxmox_node: ${{ vars.PROXMOX_NODE }}
+          TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME }}
+          TF_VAR_cluster_vip: ${{ vars.CLUSTER_VIP }}
+          TF_VAR_network_gateway: ${{ vars.NETWORK_GATEWAY }}
+          TF_VAR_controlplane_nodes: ${{ vars.CONTROLPLANE_NODES_JSON }}
+          TF_VAR_worker_nodes: ${{ vars.WORKER_NODES_JSON }}
+        run: |
+          tofu init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=l0-platform/terraform.tfstate" \
+            -backend-config="region=${{ vars.TF_STATE_REGION || 'auto' }}" \
+            -backend-config="endpoint=${{ vars.TF_STATE_ENDPOINT }}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_requesting_account_id=true" \
+            -backend-config="use_path_style=true"
+          tofu apply -auto-approve
+      - name: Reconcile ArgoCD Root App (when ARGOCD_SERVER configured)
+        if: vars.ARGOCD_SERVER != ''
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${ARGOCD_AUTH_TOKEN}" \
+            "https://${ARGOCD_SERVER}/api/v1/applications/platform-root/sync"

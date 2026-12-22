@@ -1,0 +1,30 @@
+# Example values using RFC 5737 documentation IP space (192.0.2.0/24).
+# Never commit real production terraform.tfvars to this public repository.
+
+proxmox_endpoint    = "https://pve.example.internal:8006/"
+proxmox_node        = "pve01"
+proxmox_datastore   = "local-zfs"
+proxmox_bridge      = "vmbr0"
+proxmox_vlan_id     = null
+talos_iso_file_id   = "local:iso/talos-v1.9.2-nocloud-amd64.iso"
+
+cluster_name        = "sovereign-prod"
+cluster_vip         = "192.0.2.10"
+network_gateway     = "192.0.2.1"
+network_cidr_prefix = 24
+dns_servers         = ["192.0.2.53"]
+
+talos_version       = "v1.9.2"
+kubernetes_version  = "v1.32.0"
+
+controlplane_nodes = {
+  cp-01 = { vm_id = 301, ip = "192.0.2.11", cores = 4, memory_mb = 8192, disk_gb = 64 }
+  cp-02 = { vm_id = 302, ip = "192.0.2.12", cores = 4, memory_mb = 8192, disk_gb = 64 }
+  cp-03 = { vm_id = 303, ip = "192.0.2.13", cores = 4, memory_mb = 8192, disk_gb = 64 }
+}
+
+worker_nodes = {
+  wk-01 = { vm_id = 311, ip = "192.0.2.21", cores = 8, memory_mb = 32768, disk_gb = 200 }
+  wk-02 = { vm_id = 312, ip = "192.0.2.22", cores = 8, memory_mb = 32768, disk_gb = 200 }
+  wk-03 = { vm_id = 313, ip = "192.0.2.23", cores = 8, memory_mb = 32768, disk_gb = 200 }
+}

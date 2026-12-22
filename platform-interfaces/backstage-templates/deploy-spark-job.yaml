@@ -1,0 +1,61 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: l2-deploy-spark-job
+  title: Deploy Lakehouse Spark Job (L2)
+  description: Open an L2 self-service Pull Request deploying a Kubeflow SparkApplication strictly scoped to tenants/<tenant-id>/workloads/** and capped by L1 Lakehouse guardrails.
+  tags:
+    - l2
+    - lakehouse
+    - spark
+    - iceberg
+spec:
+  owner: group:default/platform-engineering
+  type: data-pipeline
+  parameters:
+    - title: Tenant & SparkApplication Configuration
+      required:
+        - tenant
+        - name
+        - image
+        - mainApplicationFile
+        - executorInstances
+      properties:
+        tenant:
+          title: Tenant ID
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        name:
+          title: Spark Job Name
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        image:
+          title: Pinned Spark Image (sha256 digest or semver tag)
+          type: string
+          description: ":latest is forbidden by L2 policy"
+        mainApplicationFile:
+          title: Main PySpark/JAR Entrypoint
+          type: string
+          default: local:///opt/spark/work-dir/job.py
+        executorInstances:
+          title: Spark Executor Count (must not exceed L1 maxSparkExecutors)
+          type: integer
+          minimum: 1
+          default: 2
+  steps:
+    - id: open-l2-spark-pr
+      name: Open L2 SparkApplication PR
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=LordGnomish&repo=Platform
+        branchName: l2/${{ parameters.tenant }}-spark-${{ parameters.name }}
+        title: "feat(l2/${{ parameters.tenant }}): deploy SparkApplication ${{ parameters.name }}"
+        description: |
+          Automated L2 Lakehouse SparkApplication PR created via Backstage IDP.
+          - Tenant: `${{ parameters.tenant }}`
+          - Job: `${{ parameters.name }}`
+          - Executors: `${{ parameters.executorInstances }}`
+  output:
+    links:
+      - title: View L2 Spark PR
+        url: ${{ steps['open-l2-spark-pr'].output.remoteUrl }}
