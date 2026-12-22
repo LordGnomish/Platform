@@ -123,7 +123,7 @@ jobs:
       - name: Install Python test dependencies
         run: pip install -r requirements-dev.txt
       - name: Run L0, L1 & L2 unit tests
-        run: pytest -v l0-platform/tests l1-tenants/generator l2-workloads/validator
+        run: pytest -v l0-platform/tests l1-tenants/generator l2-workloads/validator platform-interfaces/tests
       - name: Verify L1 example tenant render has zero drift
         run: python3 l1-tenants/generator/render_tenant.py tenants/_example/tenant.yaml --check
       - name: Verify L2 example tenant workloads pass boundary & policy validation
