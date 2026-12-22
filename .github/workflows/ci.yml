@@ -25,6 +25,61 @@ jobs:
       - name: Run Gitleaks
         run: gitleaks detect --source . --redact --verbose
 
+  sast-semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Semgrep
+        run: pip install --no-cache-dir semgrep
+      - name: Run Semgrep SAST across Python, Dockerfile, Kubernetes, Terraform & OWASP rules
+        run: |
+          semgrep scan             --config p/python             --config p/dockerfile             --config p/kubernetes             --config p/terraform             --config p/owasp-top-ten             --severity ERROR             --error             --metrics=off             --sarif             --output semgrep.sarif             .
+      - name: Upload Semgrep SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-sast-semgrep-sarif
+          path: semgrep.sarif
+          retention-days: 14
+
+  dast-zap:
+    name: DAST (OWASP ZAP Baseline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start Platform Gateway & DataSpace MCP OpenAPI smoke target
+        run: |
+          nohup python3 platform-interfaces/gateway-smoke/server.py --host 127.0.0.1 --port 8080 > /tmp/gateway-smoke.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:8080/healthz > /dev/null; then
+              echo "Platform Gateway smoke target is healthy."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/gateway-smoke.log || true
+          exit 1
+      - name: Run OWASP ZAP Baseline scan against loopback target
+        run: |
+          mkdir -p zap-reports
+          cp platform-interfaces/gateway-smoke/zap-rules.tsv zap-reports/zap-rules.tsv
+          chmod 777 zap-reports
+          docker run --rm --network host             -v "${PWD}/zap-reports:/zap/wrk:rw"             ghcr.io/zaproxy/zaproxy:stable             zap-baseline.py             -t http://127.0.0.1:8080             -c zap-rules.tsv             -r zap-baseline-report.html             -J zap-baseline-report.json             -w zap-baseline-report.md             -I
+      - name: Upload OWASP ZAP report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-dast-zap-report
+          path: zap-reports/
+          retention-days: 14
+
   opentofu-validate:
     name: OpenTofu Format & Validate (L0)
     runs-on: ubuntu-latest
@@ -58,7 +113,7 @@ jobs:
           format: table
 
   python-tests-and-schemas:
-    name: L1/L2 Schema & Unit Tests (pytest)
+    name: L0/L1/L2 Schema, Security & Unit Tests (pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,20 +122,13 @@ jobs:
           python-version: "3.12"
       - name: Install Python test dependencies
         run: pip install -r requirements-dev.txt
-      - name: Run L1 & L2 unit tests
-        run: pytest -v l1-tenants/generator l2-workloads/validator
+      - name: Run L0, L1 & L2 unit tests
+        run: pytest -v l0-platform/tests l1-tenants/generator l2-workloads/validator
       - name: Verify L1 example tenant render has zero drift
         run: python3 l1-tenants/generator/render_tenant.py tenants/_example/tenant.yaml --check
       - name: Verify L2 example tenant workloads pass boundary & policy validation
         run: |
-          python3 l2-workloads/validator/validate_l2_change.py \
-            --changed-files \
-            tenants/_example/workloads/sample-api.yaml \
-            tenants/_example/workloads/sample-api-deployment.yaml \
-            tenants/_example/workloads/sample-events-topic.yaml \
-            tenants/_example/workloads/sample-httproute.yaml \
-            tenants/_example/workloads/sample-spark-job.yaml \
-            tenants/_example/workloads/sample-dataspace-mcp.yaml
+          python3 l2-workloads/validator/validate_l2_change.py             --changed-files             tenants/_example/workloads/sample-api.yaml             tenants/_example/workloads/sample-api-deployment.yaml             tenants/_example/workloads/sample-events-topic.yaml             tenants/_example/workloads/sample-httproute.yaml             tenants/_example/workloads/sample-spark-job.yaml             tenants/_example/workloads/sample-dataspace-mcp.yaml
 
   kubeconform:
     name: Kubernetes Manifest Validation (kubeconform)
@@ -95,16 +143,10 @@ jobs:
           sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
       - name: Validate L0 bootstrap and L1/L2 rendered Kubernetes manifests
         run: |
-          kubeconform -strict -ignore-missing-schemas -summary \
-            l0-platform/bootstrap \
-            tenants/_example/generated \
-            tenants/_example/workloads/sample-api-deployment.yaml \
-            tenants/_example/workloads/sample-events-topic.yaml \
-            tenants/_example/workloads/sample-httproute.yaml \
-            tenants/_example/workloads/sample-spark-job.yaml
+          kubeconform -strict -ignore-missing-schemas -summary             l0-platform/bootstrap             tenants/_example/generated             tenants/_example/workloads/sample-api-deployment.yaml             tenants/_example/workloads/sample-events-topic.yaml             tenants/_example/workloads/sample-httproute.yaml             tenants/_example/workloads/sample-spark-job.yaml
 
   sbom:
-    name: Generate CycloneDX SBOM
+    name: CycloneDX SBOM & Dependency-Track
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,3 +163,14 @@ jobs:
           name: platform-sbom-cyclonedx
           path: sbom.cdx.json
           retention-days: 14
+      - name: Upload SBOM to OWASP Dependency-Track (when configured)
+        env:
+          DEPENDENCY_TRACK_URL: ${{ secrets.DEPENDENCY_TRACK_URL }}
+          DEPENDENCY_TRACK_API_KEY: ${{ secrets.DEPENDENCY_TRACK_API_KEY }}
+        run: |
+          if [ -n "${DEPENDENCY_TRACK_URL:-}" ] && [ -n "${DEPENDENCY_TRACK_API_KEY:-}" ]; then
+            curl -fsS -X POST "${DEPENDENCY_TRACK_URL%/}/api/v1/bom"               -H "X-Api-Key: ${DEPENDENCY_TRACK_API_KEY}"               -F "autoCreate=true"               -F "projectName=sovereign-platform"               -F "projectVersion=${GITHUB_SHA}"               -F "bom=@sbom.cdx.json"
+            echo "Uploaded CycloneDX SBOM to OWASP Dependency-Track for sovereign-platform@${GITHUB_SHA}."
+          else
+            echo "DEPENDENCY_TRACK_URL / DEPENDENCY_TRACK_API_KEY not configured in this context; SBOM preserved as workflow artifact."
+          fi

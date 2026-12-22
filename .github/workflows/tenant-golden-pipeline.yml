@@ -1,0 +1,250 @@
+name: Tenant Golden Pipeline (Reusable L2 Supply-Chain Quality Gates)
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: "Container image name under ghcr.io/<org>/ (e.g. tenant-payments-api)"
+        required: true
+        type: string
+      dockerfile:
+        description: "Path to Dockerfile"
+        required: false
+        default: "Dockerfile"
+        type: string
+      context:
+        description: "Docker build context directory"
+        required: false
+        default: "."
+        type: string
+      run_tests_command:
+        description: "Optional lint & unit test command executed in the repository root"
+        required: false
+        default: ""
+        type: string
+      dast_target_url:
+        description: "Optional live staging/preview HTTP URL for OWASP ZAP Baseline DAST"
+        required: false
+        default: ""
+        type: string
+      dast_start_command:
+        description: "Optional local command to start the service on loopback for OWASP ZAP DAST"
+        required: false
+        default: ""
+        type: string
+      dast_health_url:
+        description: "Health endpoint polled before running local OWASP ZAP DAST"
+        required: false
+        default: "http://127.0.0.1:8080/healthz"
+        type: string
+      dependency_track_project:
+        description: "Dependency-Track project name (defaults to image_name)"
+        required: false
+        default: ""
+        type: string
+      sign_and_push:
+        description: "Push image to GHCR, sign keyless with Sigstore Cosign, and attach CycloneDX SBOM attestation"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      DEPENDENCY_TRACK_URL:
+        description: "Base URL of L0 OWASP Dependency-Track API server"
+        required: false
+      DEPENDENCY_TRACK_API_KEY:
+        description: "API key with BOM_UPLOAD permission for OWASP Dependency-Track"
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  lint-and-test:
+    name: 1. Lint & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tenant lint & unit tests
+        if: ${{ inputs.run_tests_command != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ${{ inputs.run_tests_command }}
+      - name: Verify Dockerfile exists when building image
+        run: |
+          test -f "${{ inputs.dockerfile }}" || echo "No Dockerfile at ${{ inputs.dockerfile }}; skipping container build checks."
+
+  secret-scan:
+    name: 2. Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Gitleaks
+        run: |
+          GITLEAKS_VERSION="8.21.2"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+      - name: Run Gitleaks
+        run: gitleaks detect --source . --redact --verbose
+
+  sast-semgrep:
+    name: 3. SAST (Semgrep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Semgrep
+        run: pip install --no-cache-dir semgrep
+      - name: Run Semgrep SAST
+        run: |
+          semgrep scan             --config p/python             --config p/typescript             --config p/dockerfile             --config p/kubernetes             --config p/owasp-top-ten             --severity ERROR             --error             --metrics=off             --sarif             --output semgrep-tenant.sarif             .
+      - name: Upload Semgrep SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-sast-semgrep-sarif
+          path: semgrep-tenant.sarif
+          retention-days: 14
+
+  trivy-scan:
+    name: 4. Vulnerability & Misconfig Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy filesystem & IaC scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+
+  sbom-and-dependency-track:
+    name: 5. CycloneDX SBOM & Dependency-Track
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX SBOM via Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 14
+      - name: Upload SBOM to OWASP Dependency-Track (when configured)
+        env:
+          DEPENDENCY_TRACK_URL: ${{ secrets.DEPENDENCY_TRACK_URL }}
+          DEPENDENCY_TRACK_API_KEY: ${{ secrets.DEPENDENCY_TRACK_API_KEY }}
+          PROJECT_NAME: ${{ inputs.dependency_track_project || inputs.image_name }}
+        run: |
+          if [ -n "${DEPENDENCY_TRACK_URL:-}" ] && [ -n "${DEPENDENCY_TRACK_API_KEY:-}" ]; then
+            curl -fsS -X POST "${DEPENDENCY_TRACK_URL%/}/api/v1/bom"               -H "X-Api-Key: ${DEPENDENCY_TRACK_API_KEY}"               -F "autoCreate=true"               -F "projectName=${PROJECT_NAME}"               -F "projectVersion=${GITHUB_SHA}"               -F "bom=@sbom.cdx.json"
+            echo "Uploaded CycloneDX SBOM to OWASP Dependency-Track for ${PROJECT_NAME}@${GITHUB_SHA}."
+          else
+            echo "DEPENDENCY_TRACK_URL / DEPENDENCY_TRACK_API_KEY not set; SBOM preserved as workflow artifact."
+          fi
+
+  build-sign-attest:
+    name: 6. Build, Scan, Keyless Sign & Attest (Sigstore Cosign)
+    runs-on: ubuntu-latest
+    needs: [lint-and-test, secret-scan, sast-semgrep, trivy-scan, sbom-and-dependency-track]
+    if: ${{ inputs.sign_and_push }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CycloneDX SBOM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tenant-sbom-cyclonedx
+      - name: Install Sigstore Cosign
+        uses: sigstore/cosign-installer@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute lowercase image reference
+        id: meta
+        run: |
+          OWNER_LOWER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          echo "image=ghcr.io/${OWNER_LOWER}/${{ inputs.image_name }}" >> "$GITHUB_OUTPUT"
+      - name: Build and push immutable digest image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+      - name: Scan built container image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+      - name: Sign container image digest keyless via Sigstore Cosign (OIDC)
+        run: |
+          cosign sign --yes             "${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
+      - name: Attach signed CycloneDX SBOM attestation via Cosign
+        run: |
+          cosign attest --yes             --predicate sbom.cdx.json             --type cyclonedx             "${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
+
+  dast-zap:
+    name: 7. DAST (OWASP ZAP Baseline)
+    runs-on: ubuntu-latest
+    needs: [lint-and-test]
+    if: ${{ inputs.dast_target_url != '' || inputs.dast_start_command != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start local target (when dast_start_command is provided)
+        if: ${{ inputs.dast_start_command != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup bash -c "${{ inputs.dast_start_command }}" > /tmp/dast-target.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf "${{ inputs.dast_health_url }}" > /dev/null; then
+              echo "Local DAST target is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/dast-target.log || true
+          exit 1
+      - name: Run OWASP ZAP Baseline scan
+        env:
+          TARGET_URL: ${{ inputs.dast_target_url || inputs.dast_health_url }}
+        run: |
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+          docker run --rm --network host             -v "${PWD}/zap-reports:/zap/wrk:rw"             ghcr.io/zaproxy/zaproxy:stable             zap-baseline.py             -t "${TARGET_URL}"             -r zap-baseline-report.html             -J zap-baseline-report.json             -w zap-baseline-report.md             -I
+      - name: Upload OWASP ZAP report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-dast-zap-report
+          path: zap-reports/
+          retention-days: 14

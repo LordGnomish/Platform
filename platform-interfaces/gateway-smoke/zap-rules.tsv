@@ -1,0 +1,4 @@
+# OWASP ZAP Baseline rules for loopback HTTP smoke scan
+# HSTS (10035) is enforced at the Kong TLS ingress layer in-cluster, not on local HTTP loopback.
+10035	IGNORE	(Strict-Transport-Security Header Not Set on loopback HTTP)
+10049	IGNORE	(Storable and Cacheable Content)

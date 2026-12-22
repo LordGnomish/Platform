@@ -16,4 +16,12 @@ This is a **public** repository. Contributors and maintainers must **never** com
 - API tokens, kubeconfigs, talosconfigs, TLS private keys, or credentials.
 - Personal email addresses or hardware MAC addresses.
 
-All pull requests are automatically scanned with `gitleaks` and `trivy config`.
+## Automated Supply-Chain Security Gates
+
+All pull requests are automatically validated on GitHub-hosted `ubuntu-latest` runners with:
+- **Gitleaks** (secret scanning)
+- **Semgrep** (SAST across Python, Dockerfile, Kubernetes, Terraform, and OWASP Top 10 rules, SARIF artifact)
+- **Trivy** (IaC misconfiguration and vulnerability scanning, failing on `HIGH,CRITICAL`)
+- **OWASP ZAP Baseline** (DAST against the loopback Platform Gateway & DataSpace MCP OpenAPI smoke target)
+- **Syft CycloneDX SBOM** generation + automatic upload to L0 **OWASP Dependency-Track** when configured
+- **Sigstore Cosign + Kyverno** (`verify-signed-images` enforces keyless OIDC image signatures and CycloneDX SBOM attestations at cluster admission)

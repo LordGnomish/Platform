@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/part-of: sovereign-platform
     platform.sovereign.io/layer: l0
 spec:
-  description: L0 Sovereign Platform foundation & Lakehouse components (100% Apache-2.0 / CNCF OSS)
+  description: L0 Sovereign Platform foundation, Supply-Chain Security & Lakehouse components (100% Apache-2.0 / CNCF OSS)
   sourceRepos:
     - https://github.com/LordGnomish/Platform.git
     - https://helm.cilium.io/
@@ -27,6 +27,7 @@ spec:
     - https://hub.jupyter.org/helm-chart/
     - https://community-charts.github.io/helm-charts
     - https://dagster-io.github.io/helm
+    - https://dependencytrack.github.io/helm-charts
   destinations:
     - namespace: kube-system
       server: https://kubernetes.default.svc
@@ -53,6 +54,8 @@ spec:
     - namespace: ai-gateway
       server: https://kubernetes.default.svc
     - namespace: lakehouse
+      server: https://kubernetes.default.svc
+    - namespace: dependency-track
       server: https://kubernetes.default.svc
     - namespace: "tenant-*"
       server: https://kubernetes.default.svc
