@@ -517,8 +517,168 @@ def test_mcp_dockerfile_hardening_and_zero_personal_refs() -> None:
         list((INTERFACES_ROOT / "portal_core").rglob("*.py"))
         + list((INTERFACES_ROOT / "platform_cli").rglob("*.py"))
         + list((INTERFACES_ROOT / "platform_mcp").rglob("*.py"))
-        + [REPO_ROOT / "docs" / "adr" / "ADR-006-portal-ui-cli-mcp-parity.md"]
+        + [
+            REPO_ROOT / "docs" / "adr" / "ADR-006-portal-ui-cli-mcp-parity.md",
+            REPO_ROOT / "docs" / "adr" / "ADR-007-sovereign-database-layer.md",
+        ]
     ):
         text = path.read_text(encoding="utf-8").lower()
         for word in forbidden:
             assert word not in text, f"Forbidden personal reference '{word}' found in {path}"
+
+
+def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: dict[str, Any]) -> None:
+    admin_client = PortalApiClient(portal_env["api_url"], ADMIN_TOKEN)
+    dev_client = PortalApiClient(portal_env["api_url"], TENANT_DEV_TOKEN)
+    auditor_client = PortalApiClient(portal_env["api_url"], AUDITOR_TOKEN)
+
+    # 1. List seeded databases & filter by engine
+    listed = dev_client.invoke("database_list", {"tenant_id": "example"})
+    assert listed["count"] >= 2
+    pg_only = dev_client.invoke("database_list", {"tenant_id": "example", "engine": "postgres-pgvector"})
+    assert pg_only["count"] == 1
+    assert pg_only["databases"][0]["pgvector_enabled"] is True
+
+    # 2. Auditor cannot provision
+    with pytest.raises(PortalError) as exc_auditor:
+        auditor_client.invoke(
+            "database_provision",
+            {
+                "tenant_id": "example",
+                "name": "audit-denied",
+                "engine": "valkey",
+                "tier": "sandbox",
+                "storage_gb": 5,
+            },
+        )
+    assert exc_auditor.value.code == "ERR_FORBIDDEN_ROLE"
+
+    # 3. Provision with --dry-run (no state mutation, no event emitted)
+    events_before = len(admin_client.list_events("example")["events"])
+    dry_res = dev_client.invoke(
+        "database_provision",
+        {
+            "tenant_id": "example",
+            "name": "orders-cache",
+            "engine": "valkey",
+            "tier": "standard",
+            "storage_gb": 10,
+            "backup_enabled": True,
+        },
+        dry_run=True,
+    )
+    assert dry_res["dry_run"] is True
+    assert dry_res["kafka_topic"] == "example.portal.database.events.v1"
+    assert len(admin_client.list_events("example")["events"]) == events_before
+
+    # 4. Provision via CLI with --json and boolean flag
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    rc = run_cli(
+        [
+            "--api-url",
+            portal_env["api_url"],
+            "--json",
+            "database",
+            "provision",
+            "--tenant-id",
+            "example",
+            "--name",
+            "rag-pg",
+            "--engine",
+            "postgres-pgvector",
+            "--tier",
+            "standard",
+            "--storage-gb",
+            "40",
+            "--pgvector-enabled",
+            "true",
+            "--backup-enabled",
+            "true",
+        ],
+        stdout=stdout_buf,
+        stderr=stderr_buf,
+        env={"PLATFORM_API_TOKEN": TENANT_DEV_TOKEN},
+    )
+    assert rc == 0, stderr_buf.getvalue()
+    prov_payload = json.loads(stdout_buf.getvalue())
+    db_id = prov_payload["database"]["database_id"]
+    assert prov_payload["database"]["pgvector_enabled"] is True
+    assert prov_payload["event"]["kafkatopic"] == "example.portal.database.events.v1"
+    assert prov_payload["event"]["type"] == "io.sovereign.platform.portal.database.provisioned.v1"
+
+    # 5. On-demand backup rejects cross-tenant bucket override, succeeds for tenant bucket
+    with pytest.raises(PortalError) as exc_bucket:
+        dev_client.invoke(
+            "database_backup",
+            {
+                "database_id": db_id,
+                "tenant_id": "example",
+                "target_bucket": "s3://tenant-other-backups/cnpg",
+            },
+        )
+    assert exc_bucket.value.code == "ERR_FORBIDDEN_TENANT"
+
+    bkp_res = dev_client.invoke(
+        "database_backup",
+        {
+            "database_id": db_id,
+            "tenant_id": "example",
+            "reason": "pre-migration snapshot",
+        },
+    )
+    assert bkp_res["backup"]["encryption"] == "AES256"
+    assert bkp_res["event"]["kafkatopic"] == "example.portal.database.events.v1"
+
+    # 6. Destructive delete enforces separation of duties (cannot self-approve)
+    with pytest.raises(PortalError) as exc_sod:
+        dev_client.invoke(
+            "database_delete",
+            {
+                "database_id": db_id,
+                "tenant_id": "example",
+                "approved_by": "dev-bob@example.internal",
+                "reason": "cleanup test",
+            },
+        )
+    assert exc_sod.value.code == "ERR_SEPARATION_OF_DUTIES"
+
+    # 7. MCP read-only mode blocks destructive portal_database_delete
+    ro_engine = PlatformMcpEngine(
+        PortalApiClient(portal_env["api_url"], ADMIN_TOKEN),
+        read_only=True,
+        audit_logger=AuditLogger(surface="platform-mcp", stream=io.StringIO(), sink=[]),
+    )
+    ro_blocked = ro_engine.handle_jsonrpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {
+                "name": "portal_database_delete",
+                "arguments": {
+                    "database_id": db_id,
+                    "tenant_id": "example",
+                    "approved_by": "lead-alice@example.internal",
+                    "reason": "decommission test",
+                },
+            },
+        }
+    )
+    assert ro_blocked is not None and ro_blocked["result"]["isError"] is True
+    assert json.loads(ro_blocked["result"]["content"][0]["text"])["error"]["code"] == "ERR_READ_ONLY_MODE"
+
+    # 8. Delete with valid peer approver succeeds and emits CloudEvent
+    del_res = dev_client.invoke(
+        "database_delete",
+        {
+            "database_id": db_id,
+            "tenant_id": "example",
+            "approved_by": "lead-alice@example.internal",
+            "reason": "decommission after verification",
+        },
+    )
+    assert del_res["deleted"]["status"] == "decommissioned"
+    assert del_res["deleted"]["approved_by"] == "lead-alice@example.internal"
+    assert del_res["event"]["kafkatopic"] == "example.portal.database.events.v1"
+    assert del_res["event"]["type"] == "io.sovereign.platform.portal.database.deleted.v1"

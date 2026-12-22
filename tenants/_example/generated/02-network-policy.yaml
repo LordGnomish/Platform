@@ -58,6 +58,15 @@ spec:
         protocol: TCP
       - port: '5000'
         protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: platform-databases
+    toPorts:
+    - ports:
+      - port: '6333'
+        protocol: TCP
+      - port: '6334'
+        protocol: TCP
   - toFQDNs:
     - matchName: api.example.internal
     toPorts:

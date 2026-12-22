@@ -1,0 +1,110 @@
+# Kyverno admission guardrails for Sovereign Multi-Tenant Databases (L0)
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-cnpg-backup-and-limits
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: databases
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-cnpg-cluster-guardrails
+      match:
+        any:
+          - resources:
+              kinds:
+                - postgresql.cnpg.io/v1/Cluster
+              namespaceSelector:
+                matchLabels:
+                  platform.sovereign.io/tenant: "true"
+      validate:
+        message: "Tenant CNPG Clusters must declare tenant-name label, storage size, CPU/memory limits, and S3/MinIO Barman backup destination."
+        pattern:
+          metadata:
+            labels:
+              platform.sovereign.io/tenant-name: "?*"
+          spec:
+            storage:
+              size: "?*"
+            resources:
+              limits:
+                cpu: "?*"
+                memory: "?*"
+            backup:
+              barmanObjectStore:
+                destinationPath: "s3://?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-database-pod-hardening
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: databases
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-hostpath-and-enforce-limits
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              selector:
+                matchLabels:
+                  platform.sovereign.io/plane: databases
+              namespaceSelector:
+                matchLabels:
+                  platform.sovereign.io/tenant: "true"
+      validate:
+        message: "Tenant database Pods must not use hostPath volumes and must enforce non-root, dropped capabilities, and CPU/memory limits."
+        pattern:
+          spec:
+            =(volumes):
+              - X(hostPath): "null"
+            containers:
+              - securityContext:
+                  runAsNonRoot: true
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop:
+                      - ALL
+                resources:
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-database-external-exposure
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: databases
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-clusterip-only
+      match:
+        any:
+          - resources:
+              kinds:
+                - Service
+              selector:
+                matchLabels:
+                  platform.sovereign.io/plane: databases
+              namespaceSelector:
+                matchLabels:
+                  platform.sovereign.io/tenant: "true"
+      validate:
+        message: "Tenant database Services must use ClusterIP (no LoadBalancer or NodePort external exposure)."
+        pattern:
+          spec:
+            =(type): ClusterIP

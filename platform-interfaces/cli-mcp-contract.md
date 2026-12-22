@@ -95,4 +95,7 @@ All **41** Developer Portal capabilities are generated from a single source of t
 | Operate | `GET /api/v1/portal/dr/drills` | `platform dr list` | `portal_dr_drill_list` | readOnly | — |
 | Operate | `POST /api/v1/portal/dr/drills` | `platform dr trigger` | `portal_dr_drill_trigger` | mutating | `platform.portal.dr.events.v1` |
 | Operate | `GET /api/v1/portal/dr/drills/{drill_id}` | `platform dr get` | `portal_dr_drill_get` | readOnly | — |
-
+| Build | `GET /api/v1/portal/databases` | `platform database list` | `portal_database_list` | readOnly | — |
+| Build | `POST /api/v1/portal/databases` | `platform database provision` | `portal_database_provision` | mutating | `{tenant_id}.portal.database.events.v1` |
+| Operate | `POST /api/v1/portal/databases/{database_id}/backup` | `platform database backup` | `portal_database_backup` | mutating | `{tenant_id}.portal.database.events.v1` |
+| Operate | `DELETE /api/v1/portal/databases/{database_id}` | `platform database delete` | `portal_database_delete` | destructive | `{tenant_id}.portal.database.events.v1` |

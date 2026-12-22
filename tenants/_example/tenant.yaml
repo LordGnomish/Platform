@@ -34,3 +34,26 @@ lakehouse:
   trinoMemoryLimit: 4Gi
   polarisCatalog: example_catalog
   mlflowExperimentPrefix: example/
+databases:
+  postgres_pgvector:
+    enabled: true
+    tier: standard
+    instances: 2
+    storageGi: 50
+    backupRetentionDays: 30
+    pgvectorEnabled: true
+  valkey:
+    enabled: true
+    tier: standard
+    storageGi: 5
+    maxMemoryMb: 512
+  ferretdb:
+    enabled: true
+    tier: standard
+    replicas: 1
+  qdrant:
+    enabled: true
+    tier: standard
+    storageGi: 25
+    backupRetentionDays: 30
+    collectionsQuota: 25
