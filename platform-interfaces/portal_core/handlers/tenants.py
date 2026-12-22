@@ -75,12 +75,6 @@ class TenantHandlersMixin:
     def _op_tenant_create(
         self, spec: CapabilitySpec, params: dict[str, Any], principal: Principal, dry_run: bool
     ) -> tuple[dict[str, Any], CloudEvent | None]:
-        if not principal.is_platform_admin:
-            raise PortalError(
-                "ERR_FORBIDDEN_ROLE",
-                "Only platform-admin principals may create L1 tenants.",
-                status_code=403,
-            )
         tid = params["tenant_id"]
         if tid in self._tenants:
             raise PortalError("ERR_CONFLICT", f"Tenant '{tid}' already exists.", status_code=409)

@@ -13,12 +13,16 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .audit import AuditLogger
 from .http_base import (
+    DEFAULT_ALLOWED_HOSTS,
+    DEFAULT_MAX_WORKERS,
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
     MAX_BODY_BYTES,
-    SECURITY_HEADERS,
     HardenedJsonRequestHandler,
     HardenedThreadingHTTPServer,
     HttpBodyError,
+    SlidingWindowRateLimiter,
     authenticate_bearer_map,
+    is_host_header_allowed,
 )
 from .models import PortalError, Principal
 from .registry import CAPABILITY_REGISTRY, CapabilitySpec, build_openapi_spec
@@ -54,7 +58,7 @@ def _coerce_query_value(value: str, prop_schema: dict[str, Any]) -> Any:
 
 
 class PortalApiServer(HardenedThreadingHTTPServer):
-    """Threading HTTP server carrying store, auth token map, and structured audit logger."""
+    """Hardened HTTP server carrying store, auth token map, Host allowlist, and audit logger."""
 
     def __init__(
         self,
@@ -63,12 +67,26 @@ class PortalApiServer(HardenedThreadingHTTPServer):
         tokens: dict[str, Principal],
         store: PortalStore | None = None,
         audit_logger: AuditLogger | None = None,
+        allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_HOSTS,
+        max_workers: int = DEFAULT_MAX_WORKERS,
+        request_timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        rate_limiter: SlidingWindowRateLimiter | None = None,
     ) -> None:
         self.tokens = tokens
         self.store = store or PortalStore()
         self.audit = audit_logger or AuditLogger(surface="portal-api")
+        self.allowed_hosts = allowed_hosts
         self.openapi_bytes = json.dumps(build_openapi_spec(__version__)).encode("utf-8")
-        super().__init__(server_address, PortalApiHandler)
+        super().__init__(
+            server_address,
+            PortalApiHandler,
+            max_workers=max_workers,
+            request_timeout=request_timeout,
+            rate_limiter=rate_limiter,
+        )
+
+    def is_host_allowed(self, host_header: str | None) -> bool:
+        return is_host_header_allowed(host_header, self.allowed_hosts)
 
     def authenticate(self, auth_header: str | None) -> Principal | None:
         return authenticate_bearer_map(auth_header, self.tokens)
@@ -90,6 +108,26 @@ class PortalApiHandler(HardenedJsonRequestHandler):
     def _handle(self, method: str) -> None:
         parsed_url = urlparse(self.path)
         path = parsed_url.path
+
+        if not self.server.is_host_allowed(self.headers.get("Host")):
+            self.server.audit.record(
+                operation="host_validation",
+                actor="anonymous",
+                role="none",
+                outcome="denied",
+                method=method,
+                path=path,
+                status_code=403,
+                error_code="ERR_FORBIDDEN_HOST",
+            )
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": {"code": "ERR_FORBIDDEN_HOST", "message": "Forbidden Host header."}},
+            )
+            return
+
+        if not self._enforce_rate_limit():
+            return
 
         if method == "GET" and path == "/healthz":
             self._send_json(
@@ -237,6 +275,10 @@ def create_portal_server(
     tokens: dict[str, Principal] | None = None,
     store: PortalStore | None = None,
     audit_logger: AuditLogger | None = None,
+    allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_HOSTS,
+    max_workers: int = DEFAULT_MAX_WORKERS,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    rate_limiter: SlidingWindowRateLimiter | None = None,
 ) -> PortalApiServer:
     resolved_tokens = tokens
     if resolved_tokens is None:
@@ -255,6 +297,10 @@ def create_portal_server(
         tokens=resolved_tokens,
         store=store,
         audit_logger=audit_logger,
+        allowed_hosts=allowed_hosts,
+        max_workers=max_workers,
+        request_timeout=request_timeout,
+        rate_limiter=rate_limiter,
     )
 
 
@@ -263,7 +309,13 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8780)
     args = parser.parse_args()
-    server = create_portal_server(host=args.host, port=args.port)
+    allowed_hosts_env = os.environ.get("PLATFORM_API_ALLOWED_HOSTS", "")
+    allowed_hosts = (
+        frozenset(h.strip().lower() for h in allowed_hosts_env.split(",") if h.strip())
+        if allowed_hosts_env.strip()
+        else DEFAULT_ALLOWED_HOSTS
+    )
+    server = create_portal_server(host=args.host, port=args.port, allowed_hosts=allowed_hosts)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -274,4 +326,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

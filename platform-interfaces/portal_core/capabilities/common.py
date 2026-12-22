@@ -1,4 +1,4 @@
-"""Shared CapabilitySpec model and JSON Schema helpers for portal capabilities."""
+"""Shared CapabilitySpec model, RBAC role sets, and JSON Schema helpers for portal capabilities."""
 
 from __future__ import annotations
 
@@ -7,6 +7,29 @@ from dataclasses import dataclass, field
 from typing import Any
 
 PATH_PARAM_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+
+ROLE_PLATFORM_ADMIN = "platform-admin"
+ROLE_TENANT_ADMIN = "tenant-admin"
+ROLE_TENANT_DEVELOPER = "tenant-developer"
+ROLE_AUDITOR = "auditor"
+
+ALL_ROLES: frozenset[str] = frozenset(
+    {
+        ROLE_PLATFORM_ADMIN,
+        ROLE_TENANT_ADMIN,
+        ROLE_TENANT_DEVELOPER,
+        ROLE_AUDITOR,
+    }
+)
+ROLES_PLATFORM_ADMIN_ONLY: frozenset[str] = frozenset({ROLE_PLATFORM_ADMIN})
+ROLES_TENANT_ADMINS: frozenset[str] = frozenset({ROLE_PLATFORM_ADMIN, ROLE_TENANT_ADMIN})
+ROLES_DEVELOPER_AND_UP: frozenset[str] = frozenset(
+    {
+        ROLE_PLATFORM_ADMIN,
+        ROLE_TENANT_ADMIN,
+        ROLE_TENANT_DEVELOPER,
+    }
+)
 
 TENANT_ID_SCHEMA: dict[str, Any] = {
     "type": "string",
@@ -37,6 +60,7 @@ class CapabilitySpec:
     summary: str
     description: str
     read_only: bool
+    allowed_roles: frozenset[str]
     destructive: bool = False
     idempotent: bool = False
     tenant_scoped: bool = True

@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from .common import RESOURCE_ID_SCHEMA, TENANT_ID_SCHEMA, CapabilitySpec, _obj
+from .common import (
+    ALL_ROLES,
+    ROLES_DEVELOPER_AND_UP,
+    ROLES_TENANT_ADMINS,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
 
 DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ------------------------------------------------------------------
@@ -21,6 +29,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Search Discover asset catalog",
         description="Searches services, APIs, data products, event streams, and AI agents across the catalog.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj(
             {
@@ -46,6 +55,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List API Gateway registrations",
         description="Lists API routes registered on the Platform API Gateway (Kong OSS) for authorized tenants.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -62,6 +72,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Register an API on the Platform API Gateway",
         description="Registers a tenant API route with auth mode and rate limit on the API Gateway and emits a CloudEvent.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,
@@ -92,6 +103,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List Event Gateway & Strimzi Kafka exposures",
         description="Lists tenant-scoped Strimzi Kafka topics and Event Gateway exposures.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -108,6 +120,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Create an Event Gateway / Strimzi Kafka exposure",
         description="Exposes a tenant-prefixed Strimzi Kafka topic via Event Gateway with CloudEvents schema contract.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,
@@ -140,6 +153,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List schema-contracted Iceberg/Trino data products",
         description="Lists published DataSpace data products visible to the caller.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -156,6 +170,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Publish an Iceberg/Trino data product",
         description="Publishes a schema-contracted Iceberg/Trino data product with ODCS contract and classification.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,
@@ -191,6 +206,7 @@ DATA_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Grant cross-tenant read access to a data product",
         description="Grants audited read-only Trino/Polaris access on a published data product to a consumer tenant.",
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,

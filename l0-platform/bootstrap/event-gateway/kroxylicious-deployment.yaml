@@ -63,7 +63,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kroxylicious
-          image: quay.io/kroxylicious/kroxylicious:0.10.0
+          image: quay.io/kroxylicious/kroxylicious:0.10.0@sha256:436c1577300a047b84a4a91f6603bd7d2671d04976d3ef4e1069c16a9443ec65
           imagePullPolicy: IfNotPresent
           args:
             - "--config"

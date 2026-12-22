@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from .common import RESOURCE_ID_SCHEMA, TENANT_ID_SCHEMA, CapabilitySpec, _obj
+from .common import (
+    ALL_ROLES,
+    ROLES_DEVELOPER_AND_UP,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
 
 SECURITY_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ------------------------------------------------------------------
@@ -21,6 +28,7 @@ SECURITY_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Get tenant security & supply-chain posture",
         description="Returns SAST/DAST/SBOM/Cosign verification posture, control pass rate, and open finding counts.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=True,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}, required=["tenant_id"]),
     ),
@@ -37,6 +45,7 @@ SECURITY_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List security vulnerability findings",
         description="Lists vulnerability and compliance findings across authorized tenants.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj(
             {
@@ -58,6 +67,7 @@ SECURITY_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Triage or assign a security finding",
         description="Updates triage state and assignee on a vulnerability finding and emits a CloudEvent.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=True,
         tenant_scoped=True,

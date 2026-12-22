@@ -34,6 +34,7 @@ from portal_core.server import create_portal_server  # noqa: E402
 from portal_core.store import PortalStore  # noqa: E402
 
 ADMIN_TOKEN = "test-admin-token-ci-local"
+TENANT_ADMIN_TOKEN = "test-tenant-admin-token-ci-local"
 TENANT_DEV_TOKEN = "test-tenant-dev-token-ci-local"
 AUDITOR_TOKEN = "test-auditor-token-ci-local"
 MCP_AUTH_TOKEN = "test-mcp-auth-token-ci-local"
@@ -47,6 +48,11 @@ def portal_env():
     store = PortalStore()
     tokens = {
         ADMIN_TOKEN: Principal(actor="admin@example.internal", role="platform-admin"),
+        TENANT_ADMIN_TOKEN: Principal(
+            actor="tadmin-carol@example.internal",
+            role="tenant-admin",
+            allowed_tenants=frozenset({"example"}),
+        ),
         TENANT_DEV_TOKEN: Principal(
             actor="dev-bob@example.internal",
             role="tenant-developer",
@@ -529,6 +535,7 @@ def test_mcp_dockerfile_hardening_and_zero_personal_refs() -> None:
 
 def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: dict[str, Any]) -> None:
     admin_client = PortalApiClient(portal_env["api_url"], ADMIN_TOKEN)
+    tenant_admin_client = PortalApiClient(portal_env["api_url"], TENANT_ADMIN_TOKEN)
     dev_client = PortalApiClient(portal_env["api_url"], TENANT_DEV_TOKEN)
     auditor_client = PortalApiClient(portal_env["api_url"], AUDITOR_TOKEN)
 
@@ -553,9 +560,23 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
         )
     assert exc_auditor.value.code == "ERR_FORBIDDEN_ROLE"
 
+    # 2b. Tenant developer cannot provision databases (least-privilege RBAC)
+    with pytest.raises(PortalError) as exc_dev:
+        dev_client.invoke(
+            "database_provision",
+            {
+                "tenant_id": "example",
+                "name": "dev-denied",
+                "engine": "valkey",
+                "tier": "sandbox",
+                "storage_gb": 5,
+            },
+        )
+    assert exc_dev.value.code == "ERR_FORBIDDEN_ROLE"
+
     # 3. Provision with --dry-run (no state mutation, no event emitted)
     events_before = len(admin_client.list_events("example")["events"])
-    dry_res = dev_client.invoke(
+    dry_res = tenant_admin_client.invoke(
         "database_provision",
         {
             "tenant_id": "example",
@@ -598,7 +619,7 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
         ],
         stdout=stdout_buf,
         stderr=stderr_buf,
-        env={"PLATFORM_API_TOKEN": TENANT_DEV_TOKEN},
+        env={"PLATFORM_API_TOKEN": TENANT_ADMIN_TOKEN},
     )
     assert rc == 0, stderr_buf.getvalue()
     prov_payload = json.loads(stdout_buf.getvalue())
@@ -609,7 +630,7 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
 
     # 5. On-demand backup rejects cross-tenant bucket override, succeeds for tenant bucket
     with pytest.raises(PortalError) as exc_bucket:
-        dev_client.invoke(
+        tenant_admin_client.invoke(
             "database_backup",
             {
                 "database_id": db_id,
@@ -619,7 +640,7 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
         )
     assert exc_bucket.value.code == "ERR_FORBIDDEN_TENANT"
 
-    bkp_res = dev_client.invoke(
+    bkp_res = tenant_admin_client.invoke(
         "database_backup",
         {
             "database_id": db_id,
@@ -630,14 +651,26 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
     assert bkp_res["backup"]["encryption"] == "AES256"
     assert bkp_res["event"]["kafkatopic"] == "example.portal.database.events.v1"
 
-    # 6. Destructive delete enforces separation of duties (cannot self-approve)
-    with pytest.raises(PortalError) as exc_sod:
+    # 6. Destructive delete blocks tenant-developer and enforces separation of duties for tenant-admin
+    with pytest.raises(PortalError) as exc_dev_del:
         dev_client.invoke(
             "database_delete",
             {
                 "database_id": db_id,
                 "tenant_id": "example",
-                "approved_by": "dev-bob@example.internal",
+                "approved_by": "lead-alice@example.internal",
+                "reason": "cleanup test",
+            },
+        )
+    assert exc_dev_del.value.code == "ERR_FORBIDDEN_ROLE"
+
+    with pytest.raises(PortalError) as exc_sod:
+        tenant_admin_client.invoke(
+            "database_delete",
+            {
+                "database_id": db_id,
+                "tenant_id": "example",
+                "approved_by": "tadmin-carol@example.internal",
                 "reason": "cleanup test",
             },
         )
@@ -669,7 +702,7 @@ def test_database_capabilities_api_cli_mcp_rbac_sod_and_cloudevents(portal_env: 
     assert json.loads(ro_blocked["result"]["content"][0]["text"])["error"]["code"] == "ERR_READ_ONLY_MODE"
 
     # 8. Delete with valid peer approver succeeds and emits CloudEvent
-    del_res = dev_client.invoke(
+    del_res = tenant_admin_client.invoke(
         "database_delete",
         {
             "database_id": db_id,
