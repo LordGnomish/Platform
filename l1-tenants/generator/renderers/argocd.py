@@ -12,7 +12,6 @@ def render_argocd_manifests(ctx: RenderContext) -> dict[str, str]:
     tier = ctx.tier
     tenant_dir_name = ctx.tenant_dir_name
     repo_url = ctx.repo_url
-    oidc_group = ctx.oidc_group
     common_labels = ctx.common_labels
 
     # 04-argocd-appproject.yaml

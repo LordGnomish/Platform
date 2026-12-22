@@ -56,17 +56,17 @@ ROUTES: dict[str, tuple[str, bytes]] = {
     "/": (
         "text/html; charset=utf-8",
         (
-            "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-            "<title>Sovereign Platform Gateway</title></head>"
-            "<body><h1>Sovereign Platform Gateway</h1>"
-            "<ul>"
-            "<li><a href='/healthz'>/healthz</a></li>"
-            "<li><a href='/readyz'>/readyz</a></li>"
-            "<li><a href='/openapi.json'>/openapi.json</a></li>"
-            "<li><a href='/api/v1/info'>/api/v1/info</a></li>"
-            "<li><a href='/mcp/v1/health'>/mcp/v1/health</a></li>"
-            "</ul></body></html>"
-        ).encode("utf-8"),
+            b"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+            b"<title>Sovereign Platform Gateway</title></head>"
+            b"<body><h1>Sovereign Platform Gateway</h1>"
+            b"<ul>"
+            b"<li><a href='/healthz'>/healthz</a></li>"
+            b"<li><a href='/readyz'>/readyz</a></li>"
+            b"<li><a href='/openapi.json'>/openapi.json</a></li>"
+            b"<li><a href='/api/v1/info'>/api/v1/info</a></li>"
+            b"<li><a href='/mcp/v1/health'>/mcp/v1/health</a></li>"
+            b"</ul></body></html>"
+        ),
     ),
     "/healthz": (
         "application/json; charset=utf-8",
@@ -118,11 +118,11 @@ ROUTES: dict[str, tuple[str, bytes]] = {
     "/sitemap.xml": (
         "application/xml; charset=utf-8",
         (
-            "<?xml version='1.0' encoding='UTF-8'?>"
-            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"
-            "<url><loc>http://127.0.0.1:8080/</loc></url>"
-            "</urlset>"
-        ).encode("utf-8"),
+            b"<?xml version='1.0' encoding='UTF-8'?>"
+            b"<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"
+            b"<url><loc>http://127.0.0.1:8080/</loc></url>"
+            b"</urlset>"
+        ),
     ),
 }
 

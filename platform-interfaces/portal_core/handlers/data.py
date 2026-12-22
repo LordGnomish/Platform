@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from ..models import CloudEvent, PortalError, Principal, resolve_kafka_topic
+from ..models import CloudEvent, PortalError, Principal
 from ..registry import CapabilitySpec
 from .common import utc_now as _utc_now
 

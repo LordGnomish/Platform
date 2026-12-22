@@ -10,7 +10,11 @@ from typing import Any, TextIO
 
 from portal_core.client import PortalApiClient
 from portal_core.models import PortalError
-from portal_core.registry import CAPABILITIES_BY_CLI, CAPABILITY_REGISTRY, CapabilitySpec
+from portal_core.registry import (
+    CAPABILITIES_BY_CLI,
+    CAPABILITY_REGISTRY,
+    CapabilitySpec,
+)
 
 DEFAULT_API_URL = "http://127.0.0.1:8780"
 

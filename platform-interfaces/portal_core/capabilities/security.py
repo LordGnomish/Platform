@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from .common import (
     ALL_ROLES,
-    ROLES_DEVELOPER_AND_UP,
     RESOURCE_ID_SCHEMA,
+    ROLES_DEVELOPER_AND_UP,
     TENANT_ID_SCHEMA,
     CapabilitySpec,
     _obj,

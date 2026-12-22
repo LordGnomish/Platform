@@ -21,29 +21,24 @@ from typing import Any
 
 from portal_core import __version__
 from portal_core.audit import AuditLogger
+from portal_core.client import PortalApiClient
 from portal_core.http_base import (
     MAX_BODY_BYTES,
-    SECURITY_HEADERS,
     HardenedJsonRequestHandler,
     HardenedThreadingHTTPServer,
     HttpBodyError,
     is_host_header_allowed,
     verify_bearer_token,
 )
-from portal_core.client import PortalApiClient
 from portal_core.models import PortalError
-from portal_core.registry import CAPABILITIES_BY_MCP_TOOL, CAPABILITY_REGISTRY, CapabilitySpec
+from portal_core.registry import (
+    CAPABILITIES_BY_MCP_TOOL,
+    CAPABILITY_REGISTRY,
+    CapabilitySpec,
+)
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
-MAX_BODY_BYTES = 1_048_576  # 1 MiB
 
-SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
-    ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
-    ("Referrer-Policy", "no-referrer"),
-    ("Cache-Control", "no-store"),
-)
 
 DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "[::1]"})
 

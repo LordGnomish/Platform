@@ -14,8 +14,8 @@ from .handlers import (
     OpsHandlersMixin,
     SecurityHandlersMixin,
     TenantHandlersMixin,
-    utc_now as _utc_now,
 )
+from .handlers import utc_now as _utc_now
 from .models import (
     CloudEvent,
     PortalError,

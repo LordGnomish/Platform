@@ -9,8 +9,8 @@ from .security import render_security_manifests
 
 __all__ = [
     "DB_TIER_RESOURCES",
-    "RenderContext",
     "TIER_CONTAINER_LIMITS",
+    "RenderContext",
     "dump_docs",
     "render_argocd_manifests",
     "render_core_manifests",

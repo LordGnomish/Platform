@@ -3,7 +3,6 @@ from pathlib import Path
 import jsonschema
 import pytest
 import yaml
-
 from validate_l2_change import check_boundary, validate_l2_change
 
 

@@ -3,7 +3,6 @@ from pathlib import Path
 import jsonschema
 import pytest
 import yaml
-
 from render_tenant import render_manifests, render_tenant_file, validate_tenant_data
 
 
