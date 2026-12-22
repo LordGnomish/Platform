@@ -1,0 +1,52 @@
+# MinIO — S3-compatible Object Storage for Apache Iceberg Warehouse (ZFS/PVC backed)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lakehouse-minio
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: lakehouse
+spec:
+  project: platform-system
+  source:
+    repoURL: https://charts.min.io/
+    chart: minio
+    targetRevision: 5.4.0
+    helm:
+      valuesObject:
+        mode: distributed
+        replicas: 4
+        drivesPerNode: 1
+        persistence:
+          enabled: true
+          size: 200Gi
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          runAsNonRoot: true
+        containerSecurityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lakehouse
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

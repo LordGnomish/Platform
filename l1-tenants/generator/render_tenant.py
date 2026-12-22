@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
 """Deterministic L1 Multi-Tenant Isolation Manifest Renderer.
 
-Reads a validated tenants/<tenant-id>/tenant.yaml and renders hard-isolated:
-- Namespace (PSA restricted)
-- ResourceQuota + LimitRange
-- CiliumNetworkPolicy (default-deny + DNS + allowlist + platform gateways)
-- Scoped OIDC Role + RoleBinding (Keycloak OSS group)
-- Locked ArgoCD AppProject + Application
-- Strimzi KafkaUser with strict <tenant-id>. prefix ACLs (when kafka.enabled)
-- Kong OSS tenant-scoped rate-limiting KongPlugin
-- Envoy AI Gateway tenant token rate-limit policy (when aiGateway.enabled)
+Renders hard-isolated Namespace, ResourceQuota/LimitRange, CiliumNetworkPolicy,
+Keycloak OIDC RBAC, ArgoCD AppProject/Application, KongPlugin, Strimzi KafkaUser,
+Envoy AI Gateway token quota, and Sovereign Lakehouse tenant isolation resources.
 """
 
 from __future__ import annotations
@@ -94,6 +88,7 @@ def render_manifests(
     limits = TIER_CONTAINER_LIMITS[tier]
     kafka_cfg = tenant.get("kafka") or {"enabled": False}
     ai_cfg = tenant.get("aiGateway") or {"enabled": False}
+    lakehouse_cfg = tenant.get("lakehouse") or {"enabled": False}
 
     common_labels = {
         "app.kubernetes.io/managed-by": "sovereign-l1-pipeline",
@@ -152,34 +147,17 @@ def render_manifests(
             "limits": [
                 {
                     "type": "Container",
-                    "default": {
-                        "cpu": limits["default_cpu"],
-                        "memory": limits["default_memory"],
-                    },
-                    "defaultRequest": {
-                        "cpu": limits["default_req_cpu"],
-                        "memory": limits["default_req_memory"],
-                    },
-                    "max": {
-                        "cpu": limits["max_cpu"],
-                        "memory": limits["max_memory"],
-                    },
+                    "default": {"cpu": limits["default_cpu"], "memory": limits["default_memory"]},
+                    "defaultRequest": {"cpu": limits["default_req_cpu"], "memory": limits["default_req_memory"]},
+                    "max": {"cpu": limits["max_cpu"], "memory": limits["max_memory"]},
                 }
             ]
         },
     }
 
-    # 02-network-policy.yaml (CiliumNetworkPolicy)
+    # 02-network-policy.yaml
     egress_rules: list[dict[str, Any]] = [
-        {
-            "toEndpoints": [
-                {
-                    "matchLabels": {
-                        "k8s:io.kubernetes.pod.namespace": namespace,
-                    }
-                }
-            ]
-        },
+        {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace}}]},
         {
             "toEndpoints": [
                 {
@@ -195,9 +173,7 @@ def render_manifests(
                         {"port": "53", "protocol": "UDP"},
                         {"port": "53", "protocol": "TCP"},
                     ],
-                    "rules": {
-                        "dns": [{"matchPattern": "*"}],
-                    },
+                    "rules": {"dns": [{"matchPattern": "*"}]},
                 }
             ],
         },
@@ -206,13 +182,7 @@ def render_manifests(
     if kafka_cfg.get("enabled"):
         egress_rules.append(
             {
-                "toEndpoints": [
-                    {
-                        "matchLabels": {
-                            "k8s:io.kubernetes.pod.namespace": "event-gateway",
-                        }
-                    }
-                ],
+                "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "event-gateway"}}],
                 "toPorts": [{"ports": [{"port": "9292", "protocol": "TCP"}]}],
             }
         )
@@ -220,14 +190,25 @@ def render_manifests(
     if ai_cfg.get("enabled"):
         egress_rules.append(
             {
-                "toEndpoints": [
+                "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "ai-gateway"}}],
+                "toPorts": [{"ports": [{"port": "80", "protocol": "TCP"}, {"port": "443", "protocol": "TCP"}]}],
+            }
+        )
+
+    if lakehouse_cfg.get("enabled"):
+        egress_rules.append(
+            {
+                "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "lakehouse"}}],
+                "toPorts": [
                     {
-                        "matchLabels": {
-                            "k8s:io.kubernetes.pod.namespace": "ai-gateway",
-                        }
+                        "ports": [
+                            {"port": "9000", "protocol": "TCP"},
+                            {"port": "8181", "protocol": "TCP"},
+                            {"port": "8080", "protocol": "TCP"},
+                            {"port": "5000", "protocol": "TCP"},
+                        ]
                     }
                 ],
-                "toPorts": [{"ports": [{"port": "80", "protocol": "TCP"}, {"port": "443", "protocol": "TCP"}]}],
             }
         )
 
@@ -236,16 +217,7 @@ def render_manifests(
         key=lambda e: (e.get("fqdn", ""), e.get("cidr", ""), e["port"], e["protocol"]),
     ):
         rule: dict[str, Any] = {
-            "toPorts": [
-                {
-                    "ports": [
-                        {
-                            "port": str(entry["port"]),
-                            "protocol": entry["protocol"],
-                        }
-                    ]
-                }
-            ]
+            "toPorts": [{"ports": [{"port": str(entry["port"]), "protocol": entry["protocol"]}]}]
         }
         if "fqdn" in entry:
             rule["toFQDNs"] = [{"matchName": entry["fqdn"]}]
@@ -264,30 +236,14 @@ def render_manifests(
         "spec": {
             "endpointSelector": {},
             "ingress": [
-                {
-                    "fromEndpoints": [
-                        {
-                            "matchLabels": {
-                                "k8s:io.kubernetes.pod.namespace": namespace,
-                            }
-                        }
-                    ]
-                },
-                {
-                    "fromEndpoints": [
-                        {
-                            "matchLabels": {
-                                "k8s:io.kubernetes.pod.namespace": "kong-system",
-                            }
-                        }
-                    ]
-                },
+                {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace}}]},
+                {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kong-system"}}]},
             ],
             "egress": egress_rules,
         },
     }
 
-    # 03-rbac.yaml (Keycloak OIDC Group scoped Role + RoleBinding)
+    # 03-rbac.yaml
     role_doc = {
         "apiVersion": "rbac.authorization.k8s.io/v1",
         "kind": "Role",
@@ -324,11 +280,7 @@ def render_manifests(
             "name": f"{namespace}-developer",
         },
         "subjects": [
-            {
-                "apiGroup": "rbac.authorization.k8s.io",
-                "kind": "Group",
-                "name": oidc_group,
-            }
+            {"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": oidc_group}
         ],
     }
 
@@ -344,12 +296,7 @@ def render_manifests(
         "spec": {
             "description": f"Isolated L2 GitOps project for tenant '{name}' (tier: {tier})",
             "sourceRepos": [repo_url],
-            "destinations": [
-                {
-                    "namespace": namespace,
-                    "server": "https://kubernetes.default.svc",
-                }
-            ],
+            "destinations": [{"namespace": namespace, "server": "https://kubernetes.default.svc"}],
             "clusterResourceWhitelist": [],
             "namespaceResourceBlacklist": [
                 {"group": "", "kind": "Namespace"},
@@ -381,18 +328,10 @@ def render_manifests(
                 "targetRevision": "main",
                 "path": f"tenants/{tenant_dir_name}/workloads",
             },
-            "destination": {
-                "server": "https://kubernetes.default.svc",
-                "namespace": namespace,
-            },
+            "destination": {"server": "https://kubernetes.default.svc", "namespace": namespace},
             "syncPolicy": {
-                "automated": {
-                    "prune": True,
-                    "selfHeal": True,
-                },
-                "syncOptions": [
-                    "ServerSideApply=true",
-                ],
+                "automated": {"prune": True, "selfHeal": True},
+                "syncOptions": ["ServerSideApply=true"],
             },
         },
     }
@@ -405,7 +344,7 @@ def render_manifests(
         "04-argocd-appproject.yaml": _dump_docs([appproject_doc, application_doc]),
     }
 
-    # 05-kong-plugin.yaml (Tenant-scoped Kong OSS rate limiting)
+    # 05-kong-plugin.yaml
     kong_plugin_doc = {
         "apiVersion": "configuration.konghq.com/v1",
         "kind": "KongPlugin",
@@ -415,14 +354,11 @@ def render_manifests(
             "labels": common_labels,
         },
         "plugin": "rate-limiting",
-        "config": {
-            "minute": int(limits["kong_rpm"]),
-            "policy": "local",
-        },
+        "config": {"minute": int(limits["kong_rpm"]), "policy": "local"},
     }
     manifests["05-kong-plugin.yaml"] = _dump_docs([kong_plugin_doc])
 
-    # 06-kafka-user.yaml (Strimzi KafkaUser with strict <tenant-id>. prefix ACLs)
+    # 06-kafka-user.yaml
     if kafka_cfg.get("enabled"):
         kafka_user_doc = {
             "apiVersion": "kafka.strimzi.io/v1beta2",
@@ -430,33 +366,20 @@ def render_manifests(
             "metadata": {
                 "name": f"{namespace}-kafka-user",
                 "namespace": "kafka",
-                "labels": {
-                    **common_labels,
-                    "strimzi.io/cluster": "sovereign-kafka",
-                },
+                "labels": {**common_labels, "strimzi.io/cluster": "sovereign-kafka"},
             },
             "spec": {
-                "authentication": {
-                    "type": "scram-sha-512",
-                },
+                "authentication": {"type": "scram-sha-512"},
                 "authorization": {
                     "type": "simple",
                     "acls": [
                         {
-                            "resource": {
-                                "type": "topic",
-                                "name": f"{name}.",
-                                "patternType": "prefix",
-                            },
+                            "resource": {"type": "topic", "name": f"{name}.", "patternType": "prefix"},
                             "operations": ["Read", "Write", "Describe", "Create"],
                             "host": "*",
                         },
                         {
-                            "resource": {
-                                "type": "group",
-                                "name": f"{name}.",
-                                "patternType": "prefix",
-                            },
+                            "resource": {"type": "group", "name": f"{name}.", "patternType": "prefix"},
                             "operations": ["Read", "Describe"],
                             "host": "*",
                         },
@@ -466,7 +389,7 @@ def render_manifests(
         }
         manifests["06-kafka-user.yaml"] = _dump_docs([kafka_user_doc])
 
-    # 07-ai-gateway-policy.yaml (Envoy AI Gateway tenant token rate-limit policy)
+    # 07-ai-gateway-policy.yaml
     if ai_cfg.get("enabled"):
         tpm = int(ai_cfg.get("tokensPerMinute", 50000))
         ai_policy_doc = {
@@ -493,18 +416,11 @@ def render_manifests(
                                 "clientSelectors": [
                                     {
                                         "headers": [
-                                            {
-                                                "name": "x-sovereign-tenant",
-                                                "type": "Exact",
-                                                "value": name,
-                                            }
+                                            {"name": "x-sovereign-tenant", "type": "Exact", "value": name}
                                         ]
                                     }
                                 ],
-                                "limit": {
-                                    "requests": tpm,
-                                    "unit": "Minute",
-                                },
+                                "limit": {"requests": tpm, "unit": "Minute"},
                                 "cost": {
                                     "request": {"from": "Number", "number": 0},
                                     "response": {
@@ -522,6 +438,75 @@ def render_manifests(
             },
         }
         manifests["07-ai-gateway-policy.yaml"] = _dump_docs([ai_policy_doc])
+
+    # 08-lakehouse-tenant.yaml (Spark Driver RBAC + Polaris Catalog / MinIO Prefix / Trino & MLflow Guardrails)
+    if lakehouse_cfg.get("enabled"):
+        polaris_catalog = lakehouse_cfg.get("polarisCatalog") or f"{name}_catalog"
+        storage_quota_gi = int(lakehouse_cfg.get("storageQuotaGi", 100))
+        max_executors = int(lakehouse_cfg.get("maxSparkExecutors", 4))
+        trino_mem = lakehouse_cfg.get("trinoMemoryLimit", "4Gi")
+        mlflow_prefix = lakehouse_cfg.get("mlflowExperimentPrefix") or f"{name}/"
+
+        spark_sa = {
+            "apiVersion": "v1",
+            "kind": "ServiceAccount",
+            "metadata": {
+                "name": "spark-driver",
+                "namespace": namespace,
+                "labels": {**common_labels, "platform.sovereign.io/plane": "lakehouse"},
+            },
+        }
+        spark_role = {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role",
+            "metadata": {
+                "name": f"{namespace}-spark-driver",
+                "namespace": namespace,
+                "labels": {**common_labels, "platform.sovereign.io/plane": "lakehouse"},
+            },
+            "rules": [
+                {
+                    "apiGroups": [""],
+                    "resources": ["pods", "services", "configmaps", "persistentvolumeclaims"],
+                    "verbs": ["get", "list", "watch", "create", "delete", "patch"],
+                }
+            ],
+        }
+        spark_rb = {
+            "apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "RoleBinding",
+            "metadata": {
+                "name": f"{namespace}-spark-driver-binding",
+                "namespace": namespace,
+                "labels": {**common_labels, "platform.sovereign.io/plane": "lakehouse"},
+            },
+            "roleRef": {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "Role",
+                "name": f"{namespace}-spark-driver",
+            },
+            "subjects": [
+                {"kind": "ServiceAccount", "name": "spark-driver", "namespace": namespace}
+            ],
+        }
+        lakehouse_cm = {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {
+                "name": f"{namespace}-lakehouse-config",
+                "namespace": namespace,
+                "labels": {**common_labels, "platform.sovereign.io/plane": "lakehouse"},
+            },
+            "data": {
+                "polaris_catalog": polaris_catalog,
+                "minio_warehouse_uri": f"s3://{namespace}-lakehouse/warehouse",
+                "storage_quota_gi": str(storage_quota_gi),
+                "max_spark_executors": str(max_executors),
+                "trino_memory_limit": trino_mem,
+                "mlflow_experiment_prefix": mlflow_prefix,
+            },
+        }
+        manifests["08-lakehouse-tenant.yaml"] = _dump_docs([spark_sa, spark_role, spark_rb, lakehouse_cm])
 
     return manifests
 
@@ -562,7 +547,7 @@ def render_tenant_file(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render L1 isolated tenant Kubernetes manifests.")
     parser.add_argument("tenant_yaml", type=Path, help="Path to tenants/<id>/tenant.yaml")
-    parser.add_argument("--output-dir", type=Path, default=None, help="Output directory (default: <tenant-dir>/generated)")
+    parser.add_argument("--output-dir", type=Path, default=None, help="Output directory")
     parser.add_argument("--repo-url", type=str, default=DEFAULT_REPO_URL, help="GitOps repository URL")
     parser.add_argument("--check", action="store_true", help="Fail if generated files differ from deterministic render")
     args = parser.parse_args(argv)

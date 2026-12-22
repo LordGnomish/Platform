@@ -45,6 +45,19 @@ spec:
         protocol: TCP
       - port: '443'
         protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: lakehouse
+    toPorts:
+    - ports:
+      - port: '9000'
+        protocol: TCP
+      - port: '8181'
+        protocol: TCP
+      - port: '8080'
+        protocol: TCP
+      - port: '5000'
+        protocol: TCP
   - toFQDNs:
     - matchName: api.example.internal
     toPorts:

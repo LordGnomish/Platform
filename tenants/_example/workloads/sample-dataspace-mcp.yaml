@@ -1,0 +1,25 @@
+# Genie-Style Self-Service DataSpace -> Auto-Generated Read-Only MCP Endpoint
+# Exposes OIDC-protected list_tables, describe_schema, ask_data & run_validated_sql behind Kong OSS
+# backed by Trino + Apache Polaris + Envoy AI Gateway.
+apiVersion: platform.sovereign.io/v1alpha1
+kind: DataSpace
+metadata:
+  name: example-analytics-genie
+  tenant: example
+spec:
+  polarisCatalog: example_catalog
+  allowedTables:
+    - example_catalog.analytics.orders_daily
+    - example_catalog.analytics.customer_metrics
+  readOnly: true
+  maxRows: 500
+  queryTimeoutSeconds: 30
+  businessGlossary:
+    - term: Active Customer
+      definition: Customer with at least one completed order in the trailing 30 days.
+    - term: Net Revenue
+      definition: Total completed order value excluding refunds and taxes.
+  exposeMcp: true
+  oidcAllowedGroups:
+    - platform:tenant:example
+  aiModelRoute: sovereign-default

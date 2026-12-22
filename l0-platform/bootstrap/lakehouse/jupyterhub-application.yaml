@@ -1,0 +1,46 @@
+# Zero to JupyterHub on Kubernetes (OSS) — Keycloak OIDC, tenant namespace spawning, PSA restricted
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lakehouse-jupyterhub
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: lakehouse
+spec:
+  project: platform-system
+  source:
+    repoURL: https://hub.jupyter.org/helm-chart/
+    chart: jupyterhub
+    targetRevision: 4.1.0
+    helm:
+      valuesObject:
+        hub:
+          config:
+            JupyterHub:
+              authenticator_class: generic-oauth
+        singleuser:
+          uid: 1000
+          fsGid: 1000
+          cpu:
+            guarantee: 0.25
+            limit: 2
+          memory:
+            guarantee: 512M
+            limit: 4G
+          extraPodConfig:
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lakehouse
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

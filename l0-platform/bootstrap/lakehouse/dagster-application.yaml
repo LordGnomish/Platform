@@ -1,0 +1,47 @@
+# Dagster (Apache-2.0) — Declarative Data Pipeline Orchestration on Kubernetes
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lakehouse-dagster
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: lakehouse
+spec:
+  project: platform-system
+  source:
+    repoURL: https://dagster-io.github.io/helm
+    chart: dagster
+    targetRevision: 1.9.10
+    helm:
+      valuesObject:
+        dagsterWebserver:
+          replicaCount: 2
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+        dagsterDaemon:
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lakehouse
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

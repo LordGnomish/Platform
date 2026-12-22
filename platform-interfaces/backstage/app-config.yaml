@@ -50,3 +50,11 @@ catalog:
       target: ../backstage-templates/deploy-workload.yaml
       rules:
         - allow: [Template]
+    - type: file
+      target: ../backstage-templates/deploy-spark-job.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: ../backstage-templates/create-dataspace-mcp.yaml
+      rules:
+        - allow: [Template]

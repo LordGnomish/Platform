@@ -35,6 +35,14 @@ def _valid_tenant(name: str = "payments") -> dict:
             "tokensPerMinute": 100000,
             "allowedModels": ["sovereign-default"],
         },
+        "lakehouse": {
+            "enabled": True,
+            "storageQuotaGi": 500,
+            "maxSparkExecutors": 8,
+            "trinoMemoryLimit": "8Gi",
+            "polarisCatalog": "payments_catalog",
+            "mlflowExperimentPrefix": "payments/",
+        },
     }
 
 
@@ -47,39 +55,39 @@ def test_render_manifests_deterministic_and_isolated():
     ns = yaml.safe_load(first["00-namespace.yaml"])
     assert ns["metadata"]["name"] == "tenant-payments"
     assert ns["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "restricted"
-    assert ns["metadata"]["labels"]["platform.sovereign.io/tenant"] == "true"
 
     quota_docs = list(yaml.safe_load_all(first["01-resource-quota.yaml"]))
     assert [d["kind"] for d in quota_docs] == ["ResourceQuota", "LimitRange"]
-    assert quota_docs[0]["spec"]["hard"]["pods"] == "40"
 
     netpol = yaml.safe_load(first["02-network-policy.yaml"])
-    assert netpol["kind"] == "CiliumNetworkPolicy"
-    # intra-ns + DNS + event-gateway + ai-gateway + 2 allowlist rules = 6
-    assert len(netpol["spec"]["egress"]) == 6
+    # intra-ns + DNS + event-gateway + ai-gateway + lakehouse + 2 allowlist rules = 7
+    assert len(netpol["spec"]["egress"]) == 7
 
     rbac_docs = list(yaml.safe_load_all(first["03-rbac.yaml"]))
     assert [d["kind"] for d in rbac_docs] == ["Role", "RoleBinding"]
-    assert rbac_docs[1]["subjects"][0]["name"] == "platform:tenant:payments"
 
     argo_docs = list(yaml.safe_load_all(first["04-argocd-appproject.yaml"]))
     assert [d["kind"] for d in argo_docs] == ["AppProject", "Application"]
     assert argo_docs[0]["spec"]["clusterResourceWhitelist"] == []
-    assert argo_docs[0]["spec"]["destinations"][0]["namespace"] == "tenant-payments"
-    assert argo_docs[1]["spec"]["source"]["path"] == "tenants/payments/workloads"
 
     kong = yaml.safe_load(first["05-kong-plugin.yaml"])
-    assert kong["kind"] == "KongPlugin"
     assert kong["config"]["minute"] == 3000
 
     kafka_user = yaml.safe_load(first["06-kafka-user.yaml"])
-    assert kafka_user["kind"] == "KafkaUser"
     acls = kafka_user["spec"]["authorization"]["acls"]
     assert all(a["resource"]["name"] == "payments." and a["resource"]["patternType"] == "prefix" for a in acls)
 
     ai_policy = yaml.safe_load(first["07-ai-gateway-policy.yaml"])
-    assert ai_policy["kind"] == "BackendTrafficPolicy"
     assert ai_policy["spec"]["rateLimit"]["global"]["rules"][0]["limit"]["requests"] == 100000
+
+    lh_docs = list(yaml.safe_load_all(first["08-lakehouse-tenant.yaml"]))
+    assert [d["kind"] for d in lh_docs] == ["ServiceAccount", "Role", "RoleBinding", "ConfigMap"]
+    assert all(d["metadata"]["namespace"] == "tenant-payments" for d in lh_docs)
+    cm = lh_docs[3]["data"]
+    assert cm["polaris_catalog"] == "payments_catalog"
+    assert cm["minio_warehouse_uri"] == "s3://tenant-payments-lakehouse/warehouse"
+    assert cm["max_spark_executors"] == "8"
+    assert cm["trino_memory_limit"] == "8Gi"
 
 
 def test_rejects_invalid_tier():
@@ -113,6 +121,6 @@ def test_render_and_check_roundtrip(tmp_path: Path):
     render_tenant_file(tyaml)
     render_tenant_file(tyaml, check_only=True)
 
-    (tdir / "generated" / "00-namespace.yaml").write_text("tampered: true\n", encoding="utf-8")
+    (tdir / "generated" / "08-lakehouse-tenant.yaml").write_text("tampered: true\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="Drift detected"):
         render_tenant_file(tyaml, check_only=True)

@@ -78,7 +78,9 @@ jobs:
             tenants/_example/workloads/sample-api.yaml \
             tenants/_example/workloads/sample-api-deployment.yaml \
             tenants/_example/workloads/sample-events-topic.yaml \
-            tenants/_example/workloads/sample-httproute.yaml
+            tenants/_example/workloads/sample-httproute.yaml \
+            tenants/_example/workloads/sample-spark-job.yaml \
+            tenants/_example/workloads/sample-dataspace-mcp.yaml
 
   kubeconform:
     name: Kubernetes Manifest Validation (kubeconform)
@@ -98,7 +100,8 @@ jobs:
             tenants/_example/generated \
             tenants/_example/workloads/sample-api-deployment.yaml \
             tenants/_example/workloads/sample-events-topic.yaml \
-            tenants/_example/workloads/sample-httproute.yaml
+            tenants/_example/workloads/sample-httproute.yaml \
+            tenants/_example/workloads/sample-spark-job.yaml
 
   sbom:
     name: Generate CycloneDX SBOM

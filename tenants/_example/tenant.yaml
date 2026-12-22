@@ -27,3 +27,10 @@ aiGateway:
   tokensPerMinute: 50000
   allowedModels:
     - sovereign-default
+lakehouse:
+  enabled: true
+  storageQuotaGi: 250
+  maxSparkExecutors: 4
+  trinoMemoryLimit: 4Gi
+  polarisCatalog: example_catalog
+  mlflowExperimentPrefix: example/
