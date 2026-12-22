@@ -123,7 +123,7 @@ def render_database_manifests(ctx: RenderContext) -> dict[str, str]:
             }
             pg_spec: dict[str, Any] = {
                 "instances": pg_instances,
-                "imageName": "ghcr.io/tensorchord/cloudnative-pgvector:16.6-v0.8.0",
+                "imageName": "ghcr.io/tensorchord/cloudnative-vectorchord:16.6-0.1.0@sha256:ee37c63000774aeef6d136d0f42f4fefdc2594056b97f518141dcfa9a0f1a3d3",
                 "storage": {"size": f"{pg_storage_gi}Gi"},
                 "resources": {
                     "requests": dict(pg_res["requests"]),
@@ -219,7 +219,7 @@ def render_database_manifests(ctx: RenderContext) -> dict[str, str]:
                                 "containers": [
                                     {
                                         "name": "valkey",
-                                        "image": "valkey/valkey:8.0.2-alpine",
+                                        "image": "valkey/valkey:8.0.2-alpine@sha256:752ba000a58bc8925d11ee863a39b5225617cd2cb3dbc9ec8ac65268b65ebb6d",
                                         "imagePullPolicy": "IfNotPresent",
                                         "args": [
                                             "valkey-server",
@@ -339,7 +339,7 @@ def render_database_manifests(ctx: RenderContext) -> dict[str, str]:
                                 "containers": [
                                     {
                                         "name": "ferretdb",
-                                        "image": "ghcr.io/ferretdb/ferretdb:1.24.0",
+                                        "image": "ghcr.io/ferretdb/ferretdb:1.24.0@sha256:e4e442895ae2aaf8284db3d012c8d0e1c84d6f353d16678a0d3edf6d7e81d624",
                                         "imagePullPolicy": "IfNotPresent",
                                         "env": [
                                             {

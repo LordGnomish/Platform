@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from .common import RESOURCE_ID_SCHEMA, TENANT_ID_SCHEMA, CapabilitySpec, _obj
+from .common import (
+    ALL_ROLES,
+    ROLES_TENANT_ADMINS,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
 
 DATABASE_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ------------------------------------------------------------------
@@ -24,6 +31,7 @@ DATABASE_CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "Valkey, FerretDB, and Qdrant with status, tier, storage, and backup metadata."
         ),
         read_only=True,
+        allowed_roles=ALL_ROLES,
         input_schema=_obj(
             {
                 "tenant_id": TENANT_ID_SCHEMA,
@@ -51,6 +59,7 @@ DATABASE_CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "with TLS, resource guardrails, and S3/MinIO backup configuration; supports --dry-run."
         ),
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=False,
         idempotent=False,
         event_type="io.sovereign.platform.portal.database.provisioned.v1",
@@ -109,6 +118,7 @@ DATABASE_CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "isolated S3/MinIO backup bucket; supports --dry-run."
         ),
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=False,
         idempotent=False,
         event_type="io.sovereign.platform.portal.database.backup_triggered.v1",
@@ -148,6 +158,7 @@ DATABASE_CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "approval (approved_by must differ from the requesting actor) and supports --dry-run."
         ),
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=True,
         idempotent=True,
         event_type="io.sovereign.platform.portal.database.deleted.v1",

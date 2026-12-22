@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from .common import RESOURCE_ID_SCHEMA, TENANT_ID_SCHEMA, CapabilitySpec, _obj
+from .common import (
+    ALL_ROLES,
+    ROLES_DEVELOPER_AND_UP,
+    ROLES_TENANT_ADMINS,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
 
 AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ------------------------------------------------------------------
@@ -21,6 +29,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List tenant AI Gateway routes",
         description="Lists Envoy AI Gateway routes, token/cost budgets, and PII guardrail policies.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -37,6 +46,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Create an isolated tenant AI Gateway route",
         description="Creates an AI Gateway model route with token/cost limits and PII guardrail policy.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,
@@ -67,6 +77,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Update AI Gateway route limits or model",
         description="Updates token/cost limits or target model on an existing tenant AI Gateway route.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=True,
         tenant_scoped=True,
@@ -96,6 +107,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Configure PII guardrail policy on an AI route",
         description="Sets PII redaction/blocking mode and blocked entity classes on an AI Gateway route.",
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=False,
         idempotent=True,
         tenant_scoped=True,
@@ -130,6 +142,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List tenant-scoped read-only Genie MCP instances",
         description="Lists provisioned DataSpace Genie read-only MCP endpoints backed by Trino + Polaris.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -146,6 +159,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Provision a tenant read-only Genie MCP instance",
         description="Provisions an isolated read-only DataSpace Genie MCP server bound to approved tables and AI route.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,
@@ -181,6 +195,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Revoke a Genie read-only MCP instance",
         description="Revokes and decommissions a tenant-scoped Genie MCP endpoint and emits a CloudEvent.",
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=True,
         idempotent=True,
         tenant_scoped=True,
@@ -204,6 +219,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List registered AI agents",
         description="Lists AI agents registered in the portal with their permitted MCP tool scopes.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}),
     ),
@@ -220,6 +236,7 @@ AI_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Register an AI agent with permitted MCP tools",
         description="Registers a tenant AI agent; read-only tools are auto-approved while write tools require security review.",
         read_only=False,
+        allowed_roles=ROLES_DEVELOPER_AND_UP,
         destructive=False,
         idempotent=False,
         tenant_scoped=True,

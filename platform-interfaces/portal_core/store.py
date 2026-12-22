@@ -153,18 +153,29 @@ class PortalStore(
         if spec is None:
             raise PortalError("ERR_NOT_FOUND", f"Unknown operation '{operation_id}'.", status_code=404)
 
-        self._validate_input(spec, params)
-
-        if not spec.read_only and principal.role == "auditor":
+        if principal.role not in spec.allowed_roles:
             raise PortalError(
                 "ERR_FORBIDDEN_ROLE",
-                "Auditor principals cannot invoke mutating portal operations.",
+                f"Role '{principal.role}' is not authorized for operation '{spec.operation_id}'.",
                 status_code=403,
             )
 
         tenant_id = params.get("tenant_id")
-        if spec.tenant_scoped and tenant_id is not None:
-            self._enforce_tenant_access(principal, tenant_id)
+        if spec.tenant_scoped:
+            if tenant_id is None:
+                if not principal.is_platform_admin:
+                    raise PortalError(
+                        "ERR_FORBIDDEN_TENANT",
+                        (
+                            f"Operation '{spec.operation_id}' requires an explicit tenant_id "
+                            "for non-platform-admin principals."
+                        ),
+                        status_code=403,
+                    )
+            else:
+                self._enforce_tenant_access(principal, tenant_id)
+
+        self._validate_input(spec, params)
 
         handler = getattr(self, f"_op_{operation_id}")
         with self._lock:

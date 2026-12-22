@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from .common import RESOURCE_ID_SCHEMA, TENANT_ID_SCHEMA, CapabilitySpec, _obj
+from .common import (
+    ALL_ROLES,
+    ROLES_PLATFORM_ADMIN_ONLY,
+    ROLES_TENANT_ADMINS,
+    RESOURCE_ID_SCHEMA,
+    TENANT_ID_SCHEMA,
+    CapabilitySpec,
+    _obj,
+)
 
 TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ------------------------------------------------------------------
@@ -21,6 +29,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Get platform & gateway health status",
         description="Returns Portal API, API Gateway, Event Gateway, Strimzi Kafka, and Lakehouse health.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({}),
     ),
@@ -37,6 +46,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Get personal workspace summary",
         description="Returns caller-scoped live counts of tenants, pending approvals, deployments, previews, and alerts.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj({}),
     ),
@@ -56,6 +66,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List tenants visible to caller",
         description="Lists tenants scoped to the authenticated principal's RBAC/OIDC grants.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj(
             {
@@ -80,6 +91,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Get tenant details",
         description="Returns tenant metadata, tier, owners, OIDC group, Kafka/AI/Lakehouse settings.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=True,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}, required=["tenant_id"]),
     ),
@@ -96,6 +108,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Create a tenant & workspace",
         description="Validates and registers a new isolated tenant workspace, emitting a CloudEvent for GitOps/L1 provisioning.",
         read_only=False,
+        allowed_roles=ROLES_PLATFORM_ADMIN_ONLY,
         destructive=False,
         idempotent=False,
         tenant_scoped=False,
@@ -126,6 +139,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Get tenant namespace quota summary",
         description="Returns CPU, memory, pod, PVC, Kafka partition, AI token, and Lakehouse storage quota usage.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=True,
         input_schema=_obj({"tenant_id": TENANT_ID_SCHEMA}, required=["tenant_id"]),
     ),
@@ -142,6 +156,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="List governance access requests",
         description="Lists pending and resolved access requests scoped to caller permissions.",
         read_only=True,
+        allowed_roles=ALL_ROLES,
         tenant_scoped=False,
         input_schema=_obj(
             {
@@ -163,6 +178,7 @@ TENANT_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         summary="Approve or reject a governance request",
         description="Records an audited approval decision enforcing separation of duties (approver != requester).",
         read_only=False,
+        allowed_roles=ROLES_TENANT_ADMINS,
         destructive=False,
         idempotent=False,
         tenant_scoped=False,

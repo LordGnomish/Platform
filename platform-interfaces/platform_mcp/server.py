@@ -281,6 +281,8 @@ class PlatformMcpHandler(HardenedJsonRequestHandler):
         if not self.server.is_host_allowed(self.headers.get("Host")):
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden_host"})
             return
+        if not self._enforce_rate_limit():
+            return
         if path == "/healthz":
             health = self.server.engine.healthz()
             status = HTTPStatus.OK if health["status"] == "ok" else HTTPStatus.SERVICE_UNAVAILABLE
@@ -292,6 +294,8 @@ class PlatformMcpHandler(HardenedJsonRequestHandler):
         path = self.path.split("?", 1)[0]
         if not self.server.is_host_allowed(self.headers.get("Host")):
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden_host"})
+            return
+        if not self._enforce_rate_limit():
             return
         if path != "/mcp":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
