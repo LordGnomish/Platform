@@ -1,0 +1,59 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: l2-deploy-workload
+  title: Deploy Tenant Workload (L2)
+  description: Open an L2 self-service Pull Request strictly scoped to tenants/<tenant-id>/workloads/**.
+  tags:
+    - l2
+    - self-service
+    - gitops
+spec:
+  owner: group:default/platform-engineering
+  type: service
+  parameters:
+    - title: Target Tenant & Workload
+      required:
+        - tenant
+        - name
+        - image
+        - port
+        - replicas
+      properties:
+        tenant:
+          title: Tenant ID
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        name:
+          title: Workload Name
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,40}[a-z0-9]$"
+        image:
+          title: Pinned Image (sha256 digest or semver tag)
+          type: string
+          description: ":latest is forbidden by L2 policy"
+        port:
+          title: Non-privileged Container Port (1024-65535)
+          type: integer
+          default: 8080
+        replicas:
+          title: Replicas
+          type: integer
+          default: 2
+  steps:
+    - id: open-l2-pr
+      name: Open L2 Tenant Self-Service PR
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=LordGnomish&repo=Platform
+        branchName: l2/${{ parameters.tenant }}-${{ parameters.name }}
+        title: "feat(l2/${{ parameters.tenant }}): deploy ${{ parameters.name }}"
+        description: |
+          Automated L2 self-service workload PR created via Backstage IDP.
+          - Tenant: `${{ parameters.tenant }}`
+          - Workload: `${{ parameters.name }}`
+          - Image: `${{ parameters.image }}`
+  output:
+    links:
+      - title: View L2 Pull Request
+        url: ${{ steps['open-l2-pr'].output.remoteUrl }}

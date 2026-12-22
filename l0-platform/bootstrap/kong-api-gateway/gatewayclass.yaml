@@ -1,0 +1,25 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: kong
+  annotations:
+    konghq.com/gatewayclass-unmanaged: "true"
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  controllerName: konghq.com/kic-gateway-controller
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: platform-default-rate-limit
+  annotations:
+    kubernetes.io/ingress.class: kong
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+plugin: rate-limiting
+config:
+  minute: 600
+  policy: local

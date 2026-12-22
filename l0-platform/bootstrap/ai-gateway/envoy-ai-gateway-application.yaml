@@ -1,0 +1,25 @@
+# Envoy AI Gateway (CNCF / Apache-2.0) — Unified LLM routing, fallback & tenant token rate limiting
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-ai-gateway
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  project: platform-system
+  source:
+    repoURL: docker.io/envoyproxy
+    chart: ai-gateway-helm
+    targetRevision: v0.1.3
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-gateway
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -1,0 +1,65 @@
+name: L2 — Tenant Self-Service Change
+
+on:
+  pull_request:
+    paths:
+      - "tenants/*/workloads/**"
+  push:
+    branches: [main]
+    paths:
+      - "tenants/*/workloads/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-l2-boundary:
+    name: Enforce L2 Tenant Boundary & Workload Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Compute changed files and run L2 boundary validator
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.sha }}"
+          fi
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          echo "Changed files:"
+          echo "$CHANGED"
+          NON_L2=$(echo "$CHANGED" | grep -vE '^tenants/[a-z0-9_-]+/workloads/' || true)
+          if [ -n "$NON_L2" ]; then
+            echo "PR includes non-L2 paths (platform review required); validating all L2 workload files:"
+            L2_FILES=$(echo "$CHANGED" | grep -E '^tenants/[a-z0-9_-]+/workloads/' || true)
+            if [ -n "$L2_FILES" ]; then
+              python3 l2-workloads/validator/validate_l2_change.py --changed-files $L2_FILES
+            fi
+          else
+            python3 l2-workloads/validator/validate_l2_change.py --changed-files $CHANGED
+          fi
+      - name: Trigger ArgoCD Tenant Workload Sync on main (when ARGOCD_SERVER configured)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ARGOCD_SERVER != ''
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          TENANTS=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -E '^tenants/[^/]+/workloads/' | cut -d/ -f2 | sort -u)
+          for t in $TENANTS; do
+            TNAME="${t#_}"
+            echo "Syncing ArgoCD application tenant-${TNAME}-workloads..."
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer ${ARGOCD_AUTH_TOKEN}" \
+              "https://${ARGOCD_SERVER}/api/v1/applications/tenant-${TNAME}-workloads/sync"
+          done

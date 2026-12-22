@@ -1,0 +1,120 @@
+name: CI — Validate Sovereign Platform
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Gitleaks
+        run: |
+          GITLEAKS_VERSION="8.21.2"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+      - name: Run Gitleaks
+        run: gitleaks detect --source . --redact --verbose
+
+  opentofu-validate:
+    name: OpenTofu Format & Validate (L0)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: l0-platform/infra/proxmox-talos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.8.8"
+      - name: Check OpenTofu formatting
+        run: tofu fmt -check -recursive -diff
+      - name: OpenTofu init (backend=false)
+        run: tofu init -backend=false
+      - name: OpenTofu validate
+        run: tofu validate
+
+  iac-security-scan:
+    name: IaC Security Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy config scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+
+  python-tests-and-schemas:
+    name: L1/L2 Schema & Unit Tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python test dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run L1 & L2 unit tests
+        run: pytest -v l1-tenants/generator l2-workloads/validator
+      - name: Verify L1 example tenant render has zero drift
+        run: python3 l1-tenants/generator/render_tenant.py tenants/_example/tenant.yaml --check
+      - name: Verify L2 example tenant workloads pass boundary & policy validation
+        run: |
+          python3 l2-workloads/validator/validate_l2_change.py \
+            --changed-files \
+            tenants/_example/workloads/sample-api.yaml \
+            tenants/_example/workloads/sample-api-deployment.yaml \
+            tenants/_example/workloads/sample-events-topic.yaml \
+            tenants/_example/workloads/sample-httproute.yaml
+
+  kubeconform:
+    name: Kubernetes Manifest Validation (kubeconform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubeconform
+        run: |
+          KUBECONFORM_VERSION="0.6.7"
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o /tmp/kubeconform.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
+      - name: Validate L0 bootstrap and L1/L2 rendered Kubernetes manifests
+        run: |
+          kubeconform -strict -ignore-missing-schemas -summary \
+            l0-platform/bootstrap \
+            tenants/_example/generated \
+            tenants/_example/workloads/sample-api-deployment.yaml \
+            tenants/_example/workloads/sample-events-topic.yaml \
+            tenants/_example/workloads/sample-httproute.yaml
+
+  sbom:
+    name: Generate CycloneDX SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX SBOM via Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 14

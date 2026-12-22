@@ -1,0 +1,52 @@
+# Self-contained Backstage IDP deployment (built from platform-interfaces/backstage/)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backstage-idp
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  project: platform-system
+  source:
+    repoURL: https://backstage.github.io/charts
+    chart: backstage
+    targetRevision: 2.2.0
+    helm:
+      valuesObject:
+        backstage:
+          image:
+            registry: ghcr.io
+            repository: lordgnomish/platform-backstage
+            tag: "1.0.0"
+          replicas: 2
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containerSecurityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-interfaces
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -1,0 +1,65 @@
+name: L1 — Tenant Provisioning
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant_id:
+        description: "Tenant directory ID under tenants/ (leave blank to reconcile all)"
+        type: string
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - "tenants/*/tenant.yaml"
+      - "l1-tenants/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: l1-tenant-provisioning
+  cancel-in-progress: false
+
+jobs:
+  provision-tenants:
+    name: Validate & Render Tenant Isolation Manifests
+    runs-on: ubuntu-latest
+    environment: platform-tenants
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Install kubeconform
+        run: |
+          KUBECONFORM_VERSION="0.6.7"
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o /tmp/kubeconform.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
+      - name: Render and validate tenant manifests
+        env:
+          TARGET_TENANT: ${{ inputs.tenant_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TARGET_TENANT" ]; then
+            FILES="tenants/${TARGET_TENANT}/tenant.yaml"
+          else
+            FILES=$(find tenants -mindepth 2 -maxdepth 2 -name tenant.yaml | sort)
+          fi
+          for f in $FILES; do
+            echo "=== Processing $f ==="
+            python3 l1-tenants/generator/render_tenant.py "$f"
+            DIR=$(dirname "$f")
+            kubeconform -strict -ignore-missing-schemas -summary "$DIR/generated"
+          done
+      - name: Trigger ArgoCD L1 Tenant Sync (when ARGOCD_SERVER configured)
+        if: vars.ARGOCD_SERVER != ''
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${ARGOCD_AUTH_TOKEN}" \
+            "https://${ARGOCD_SERVER}/api/v1/applications/platform-root/sync"

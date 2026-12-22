@@ -1,0 +1,8 @@
+# Default owners for platform governance, L0, L1, and L2 tooling
+* @LordGnomish
+/l0-platform/ @LordGnomish
+/l1-tenants/ @LordGnomish
+/l2-workloads/ @LordGnomish
+/.github/ @LordGnomish
+/tenants/*/tenant.yaml @LordGnomish
+/tenants/*/generated/ @LordGnomish

@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-system
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  description: L0 Sovereign Platform foundation components (100% Apache-2.0 / CNCF OSS)
+  sourceRepos:
+    - https://github.com/LordGnomish/Platform.git
+    - https://helm.cilium.io/
+    - https://metallb.github.io/metallb
+    - https://charts.jetstack.io
+    - https://kyverno.github.io/kyverno/
+    - https://prometheus-community.github.io/helm-charts
+    - https://backstage.github.io/charts
+    - https://codecentric.github.io/helm-charts
+    - https://strimzi.io/charts/
+    - https://charts.konghq.com
+    - docker.io/envoyproxy
+  destinations:
+    - namespace: kube-system
+      server: https://kubernetes.default.svc
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+    - namespace: metallb-system
+      server: https://kubernetes.default.svc
+    - namespace: cert-manager
+      server: https://kubernetes.default.svc
+    - namespace: kyverno
+      server: https://kubernetes.default.svc
+    - namespace: observability
+      server: https://kubernetes.default.svc
+    - namespace: platform-interfaces
+      server: https://kubernetes.default.svc
+    - namespace: keycloak
+      server: https://kubernetes.default.svc
+    - namespace: kafka
+      server: https://kubernetes.default.svc
+    - namespace: kong-system
+      server: https://kubernetes.default.svc
+    - namespace: event-gateway
+      server: https://kubernetes.default.svc
+    - namespace: ai-gateway
+      server: https://kubernetes.default.svc
+    - namespace: "tenant-*"
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
