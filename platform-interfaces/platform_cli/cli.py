@@ -15,6 +15,16 @@ from portal_core.registry import CAPABILITIES_BY_CLI, CAPABILITY_REGISTRY, Capab
 DEFAULT_API_URL = "http://127.0.0.1:8780"
 
 
+
+def _parse_bool(raw: str) -> bool:
+    lowered = raw.strip().lower()
+    if lowered in ("true", "1", "yes"):
+        return True
+    if lowered in ("false", "0", "no"):
+        return False
+    raise argparse.ArgumentTypeError(f"Expected boolean ('true' or 'false'), got '{raw}'.")
+
+
 def _add_schema_arguments(parser: argparse.ArgumentParser, spec: CapabilitySpec) -> None:
     props: dict[str, Any] = spec.input_schema.get("properties", {})
     required = set(spec.input_schema.get("required", []))
@@ -33,6 +43,8 @@ def _add_schema_arguments(parser: argparse.ArgumentParser, spec: CapabilitySpec)
             kwargs["type"] = int
         elif ftype == "number":
             kwargs["type"] = float
+        elif ftype == "boolean":
+            kwargs["type"] = _parse_bool
         elif ftype == "array":
             kwargs["help"] = f"{help_text} (comma-separated values)"
             kwargs["type"] = str

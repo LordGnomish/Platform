@@ -1,0 +1,56 @@
+# Qdrant — Dedicated Rust Vector Database for RAG & Agent Memory (Apache-2.0)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: databases-qdrant
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: databases
+spec:
+  project: platform-system
+  source:
+    repoURL: https://qdrant.github.io/qdrant-helm
+    chart: qdrant
+    targetRevision: 1.12.5
+    helm:
+      valuesObject:
+        replicaCount: 3
+        apiKey: true
+        config:
+          service:
+            enable_tls: true
+        podSecurityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        containerSecurityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop:
+              - ALL
+        persistence:
+          size: 50Gi
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-databases
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

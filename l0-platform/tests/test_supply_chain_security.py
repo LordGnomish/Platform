@@ -186,3 +186,50 @@ def test_gateway_smoke_server_endpoints_and_headers() -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_l0_sovereign_database_layer_hardening_and_argocd_wiring() -> None:
+    db_dir = REPO_ROOT / "l0-platform/bootstrap/databases"
+    expected_files = [
+        "namespace.yaml",
+        "cnpg-application.yaml",
+        "valkey-application.yaml",
+        "ferretdb-application.yaml",
+        "qdrant-application.yaml",
+        "network-policy.yaml",
+        "kyverno-database-policies.yaml",
+    ]
+    for fname in expected_files:
+        assert (db_dir / fname).is_file(), f"Missing L0 database manifest: {fname}"
+
+    ns_doc = yaml.safe_load((db_dir / "namespace.yaml").read_text(encoding="utf-8"))
+    assert ns_doc["metadata"]["name"] == "platform-databases"
+    assert ns_doc["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "restricted"
+
+    netpol_docs = list(yaml.safe_load_all((db_dir / "network-policy.yaml").read_text(encoding="utf-8")))
+    assert any(d["metadata"]["name"] == "default-deny-all" for d in netpol_docs)
+    assert len(netpol_docs) >= 5
+
+    kyverno_docs = list(yaml.safe_load_all((db_dir / "kyverno-database-policies.yaml").read_text(encoding="utf-8")))
+    assert len(kyverno_docs) == 3
+    for policy in kyverno_docs:
+        assert policy["kind"] == "ClusterPolicy"
+        assert policy["spec"]["validationFailureAction"] == "Enforce"
+
+    app_project = yaml.safe_load(
+        (REPO_ROOT / "l0-platform/bootstrap/argocd/platform-appproject.yaml").read_text(encoding="utf-8")
+    )
+    destinations = {d["namespace"] for d in app_project["spec"]["destinations"]}
+    assert "platform-databases" in destinations
+    repos = set(app_project["spec"]["sourceRepos"])
+    for expected_repo in (
+        "https://cloudnative-pg.github.io/charts",
+        "https://valkey.io/valkey-helm/",
+        "https://ferretdb.github.io/charts",
+        "https://qdrant.github.io/qdrant-helm",
+    ):
+        assert expected_repo in repos
+
+    adr_text = (REPO_ROOT / "docs/adr/ADR-007-sovereign-database-layer.md").read_text(encoding="utf-8").lower()
+    for word in ("proxmox", "supermicro", "hetzner", "iphofen", "lifetimeinprint"):
+        assert word not in adr_text, f"Unexpected infra/personal reference '{word}' in ADR-007"
