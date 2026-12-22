@@ -1,0 +1,24 @@
+# RFC 5737 documentation pool — override per environment via L0 overlay/variables.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: platform-default-pool
+  namespace: metallb-system
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  addresses:
+    - 192.0.2.200-192.0.2.220
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: platform-l2-adv
+  namespace: metallb-system
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  ipAddressPools:
+    - platform-default-pool

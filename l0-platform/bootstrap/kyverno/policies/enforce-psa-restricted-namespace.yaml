@@ -1,0 +1,26 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: enforce-tenant-psa-restricted
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-psa-restricted-label
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              selector:
+                matchLabels:
+                  platform.sovereign.io/tenant: "true"
+      validate:
+        message: "Every tenant Namespace must enforce Pod Security Admission 'restricted'."
+        pattern:
+          metadata:
+            labels:
+              pod-security.kubernetes.io/enforce: restricted

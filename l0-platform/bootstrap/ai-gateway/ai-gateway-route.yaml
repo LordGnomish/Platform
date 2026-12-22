@@ -1,0 +1,25 @@
+# Default Sovereign AI Gateway Route (Envoy AI Gateway CRD)
+apiVersion: aigateway.envoyproxy.io/v1alpha1
+kind: AIGatewayRoute
+metadata:
+  name: sovereign-llm-router
+  namespace: ai-gateway
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  schema:
+    name: OpenAI
+  targetRefs:
+    - name: sovereign-ai-gateway
+      kind: Gateway
+      group: gateway.networking.k8s.io
+  rules:
+    - matches:
+        - headers:
+            - type: Exact
+              name: x-ai-eg-model
+              value: sovereign-default
+      backendRefs:
+        - name: primary-llm-backend
+          weight: 100

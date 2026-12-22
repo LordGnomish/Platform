@@ -1,0 +1,56 @@
+# Sigstore Cosign Keyless Image Signature & CycloneDX SBOM Attestation Enforcement
+# Requires all tenant workload images from trusted registries to be signed via GitHub Actions OIDC
+# and accompanied by a verified CycloneDX SBOM attestation before admission.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-signed-images
+  annotations:
+    policies.kyverno.io/title: Verify Signed Images and CycloneDX SBOM Attestations
+    policies.kyverno.io/category: Software Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Verifies Sigstore Cosign keyless OIDC signatures and CycloneDX SBOM attestations
+      for tenant workload container images before admission.
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+spec:
+  validationFailureAction: Enforce
+  background: false
+  webhookTimeoutSeconds: 30
+  failurePolicy: Fail
+  rules:
+    - name: verify-cosign-keyless-signature
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaceSelector:
+                matchLabels:
+                  platform.sovereign.io/tenant: "true"
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/lordgnomish/*"
+          verifyDigest: true
+          required: true
+          mutateDigest: true
+          attestors:
+            - count: 1
+              entries:
+                - keyless:
+                    subject: "https://github.com/LordGnomish/*"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: "https://rekor.sigstore.dev"
+          attestations:
+            - type: "https://cyclonedx.org/bom"
+              attestors:
+                - count: 1
+                  entries:
+                    - keyless:
+                        subject: "https://github.com/LordGnomish/*"
+                        issuer: "https://token.actions.githubusercontent.com"
+                        rekor:
+                          url: "https://rekor.sigstore.dev"

@@ -1,0 +1,35 @@
+# Kubeflow Spark Operator (Apache-2.0) — Declarative SparkApplication CRD execution
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lakehouse-spark-operator
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: sovereign-platform
+    platform.sovereign.io/layer: l0
+    platform.sovereign.io/plane: lakehouse
+spec:
+  project: platform-system
+  source:
+    repoURL: https://kubeflow.github.io/spark-operator
+    chart: spark-operator
+    targetRevision: 2.1.0
+    helm:
+      valuesObject:
+        spark:
+          jobNamespaces:
+            - ""
+        controller:
+          replicas: 2
+        webhook:
+          enable: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lakehouse
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
