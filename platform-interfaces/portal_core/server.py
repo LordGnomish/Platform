@@ -3,30 +3,26 @@
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import re
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .audit import AuditLogger
+from .http_base import (
+    MAX_BODY_BYTES,
+    SECURITY_HEADERS,
+    HardenedJsonRequestHandler,
+    HardenedThreadingHTTPServer,
+    HttpBodyError,
+    authenticate_bearer_map,
+)
 from .models import PortalError, Principal
 from .registry import CAPABILITY_REGISTRY, CapabilitySpec, build_openapi_spec
 from .store import PortalStore
-
-SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
-    ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
-    ("Referrer-Policy", "no-referrer"),
-    ("Cache-Control", "no-store"),
-)
-
-MAX_BODY_BYTES = 1_048_576  # 1 MiB
 
 
 def _compile_route(spec: CapabilitySpec) -> re.Pattern[str]:
@@ -57,10 +53,8 @@ def _coerce_query_value(value: str, prop_schema: dict[str, Any]) -> Any:
     return value
 
 
-class PortalApiServer(ThreadingHTTPServer):
+class PortalApiServer(HardenedThreadingHTTPServer):
     """Threading HTTP server carrying store, auth token map, and structured audit logger."""
-
-    allow_reuse_address = True
 
     def __init__(
         self,
@@ -77,56 +71,21 @@ class PortalApiServer(ThreadingHTTPServer):
         super().__init__(server_address, PortalApiHandler)
 
     def authenticate(self, auth_header: str | None) -> Principal | None:
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return None
-        presented = auth_header[7:].strip()
-        if not presented:
-            return None
-        matched: Principal | None = None
-        for expected_token, principal in self.tokens.items():
-            if hmac.compare_digest(presented.encode("utf-8"), expected_token.encode("utf-8")):
-                matched = principal
-        return matched
+        return authenticate_bearer_map(auth_header, self.tokens)
 
 
-class PortalApiHandler(BaseHTTPRequestHandler):
+class PortalApiHandler(HardenedJsonRequestHandler):
     server: PortalApiServer
 
-    def send_response(self, code: int, message: str | None = None) -> None:
-        self.send_response_only(code, message)
-        self.send_header("Date", self.date_time_string())
-
-    def log_message(self, format: str, *args: object) -> None:
-        return
-
-    def _send_json(self, status: int, payload: Any) -> None:
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        for k, v in SECURITY_HEADERS:
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
-
     def _read_json_body(self) -> dict[str, Any]:
-        raw_len = self.headers.get("Content-Length", "0")
         try:
-            length = int(raw_len)
-        except ValueError as exc:
-            raise PortalError("ERR_SCHEMA_VALIDATION", "Invalid Content-Length header.", 400) from exc
-        if length < 0 or length > MAX_BODY_BYTES:
-            raise PortalError("ERR_SCHEMA_VALIDATION", "Request body exceeds maximum size.", 413)
-        if length == 0:
-            return {}
-        raw = self.rfile.read(length)
-        try:
-            parsed = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise PortalError("ERR_SCHEMA_VALIDATION", "Request body must be valid JSON.", 400) from exc
-        if not isinstance(parsed, dict):
-            raise PortalError("ERR_SCHEMA_VALIDATION", "JSON request body must be an object.", 422)
-        return parsed
+            return self._read_json_payload(
+                max_bytes=MAX_BODY_BYTES,
+                allow_empty=True,
+                require_object=True,
+            )
+        except HttpBodyError as exc:
+            raise PortalError("ERR_SCHEMA_VALIDATION", exc.message, exc.status_code) from exc
 
     def _handle(self, method: str) -> None:
         parsed_url = urlparse(self.path)
@@ -152,13 +111,7 @@ class PortalApiHandler(BaseHTTPRequestHandler):
             return
 
         if method == "GET" and path == "/openapi.json":
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(self.server.openapi_bytes)))
-            for k, v in SECURITY_HEADERS:
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(self.server.openapi_bytes)
+            self._send_json_bytes(HTTPStatus.OK, self.server.openapi_bytes)
             return
 
         principal = self.server.authenticate(self.headers.get("Authorization"))
@@ -321,3 +274,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
