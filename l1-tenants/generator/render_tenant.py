@@ -25,7 +25,6 @@ from renderers import (  # noqa: E402
     DB_TIER_RESOURCES,
     TIER_CONTAINER_LIMITS,
     RenderContext,
-    dump_docs as _dump_docs,
     render_argocd_manifests,
     render_core_manifests,
     render_database_manifests,
@@ -33,6 +32,7 @@ from renderers import (  # noqa: E402
     render_networking_manifests,
     render_security_manifests,
 )
+from renderers import dump_docs as _dump_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "l1-tenants" / "schema" / "tenant.schema.json"
