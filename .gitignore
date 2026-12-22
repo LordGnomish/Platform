@@ -1,0 +1,42 @@
+# OpenTofu / Terraform
+**/.terraform/*
+**/.tofu/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Secrets / credentials / cluster configs
+kubeconfig
+*.kubeconfig
+talosconfig
+*.talosconfig
+secrets.yaml
+*.pem
+*.key
+*.crt
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+sbom.cdx.json
